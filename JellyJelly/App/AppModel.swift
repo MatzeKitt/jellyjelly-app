@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import Foundation
 import Observation
 
@@ -13,6 +17,8 @@ enum SidebarSection: Hashable {
     /// A library of the type "Books", showing its audiobooks.
     case audiobooks(String)
     case settings
+    /// Everything that doesn't get its own tab in the compact layout: favorites, music, libraries, and settings.
+    case browse
 }
 
 enum MusicSection: String, CaseIterable, Hashable {

@@ -159,10 +159,10 @@ struct MediaInfoSection: View {
         if AVPlayerEngine.canPlay(source) {
             return String(localized: "Direct Play · AVPlayer (native)")
         }
-        if MPVEngine.isAvailable {
+        if PlaybackSupport.hasMPV {
             return String(localized: "Direct Play · mpv")
         }
-        return app.settings.allowTranscoding ? String(localized: "Server transcoding · AVPlayer") : String(localized: "Needs mpv for direct play")
+        return app.settings.transcodingEnabled ? String(localized: "Server transcoding · AVPlayer") : String(localized: "Needs mpv for direct play")
     }
 
     private func streamDescription(_ stream: MediaStream) -> String {

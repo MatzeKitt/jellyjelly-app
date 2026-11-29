@@ -71,6 +71,19 @@ rm sparkle-key.txt
 
 Back up the private key. Without it, existing installations can't verify new updates.
 
+### iOS
+
+The same tag also releases the iOS app, through Xcode Cloud. Its workflow archives the `JellyJelly iOS` scheme and uploads the build to App Store Connect, where it goes to TestFlight; it's submitted for review in App Store Connect.
+
+Since the Xcode project isn't in the repository, [`ci_scripts/ci_post_clone.sh`](ci_scripts/ci_post_clone.sh) prepares each build: it sets the version from the tag, uses Xcode Cloud's build number as `CURRENT_PROJECT_VERSION`, generates the project with XcodeGen, and resolves its packages. The tag message becomes the "What to Test" notes in TestFlight.
+
+Both apps use the bundle identifier `com.kittmedia.JellyJelly`, whose App ID needs no capabilities beyond the default ones. Mac versions before it used `media.kitt.JellyJelly`; their settings are copied over on the first launch after updating. The workflow itself lives in App Store Connect. To set it up again, open the generated project in Xcode, choose Integrate → Create Workflow, and configure:
+
+- **Start condition:** tag changes, for tags beginning with `v`
+- **Environment:** the Xcode version from `project.yml`
+- **Action:** archive the `JellyJelly iOS` scheme for iOS, with App Store Connect as the distribution preparation
+- **Post-action:** TestFlight internal testing
+
 ## YouTube libraries
 
 Libraries with "YouTube" in their name are detected automatically. To choose them explicitly, go to Settings → YouTube.

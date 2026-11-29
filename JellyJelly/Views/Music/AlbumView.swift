@@ -33,7 +33,7 @@ struct AlbumView: View {
                     }
                     .buttonStyle(AccentButtonStyle(prominent: false))
                     .disabled(tracks.isEmpty)
-
+                } secondaryActions: {
                     Button {
                         app.toggleFavorite(album)
                     } label: {
@@ -91,6 +91,9 @@ struct AlbumView: View {
         }
         .scrollIndicators(.never)
         .ignoresSafeArea(edges: .top)
+        .pullToRefresh {
+            await load()
+        }
         .task(id: app.refreshGeneration) {
             await load()
         }

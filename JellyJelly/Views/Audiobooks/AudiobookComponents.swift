@@ -158,6 +158,12 @@ struct AudiobookDownloadButton: View {
         let summary = app.downloadSummary(of: book)
         let isComplete = summary.total > 0 && summary.completed == summary.total
         let pending = summary.pending > 0
+        let transfer = pending ? app.downloads.transfer(of: book.parts.map(\.id)) : (fraction: 0, bytesPerSecond: 0)
+        button(summary, isComplete: isComplete, pending: pending, transfer: transfer)
+    }
+
+    private func button(_ summary: (completed: Int, pending: Int, total: Int), isComplete: Bool, pending: Bool,
+                        transfer: (fraction: Double, bytesPerSecond: Double)) -> some View {
         Button {
             if isComplete {
                 confirmingRemoval = true
@@ -170,18 +176,12 @@ struct AudiobookDownloadButton: View {
             }
         } label: {
             if pending {
-                if book.isMultiPart {
-                    ProgressRing(progress: Double(summary.completed) / Double(max(summary.total, 1)))
-                        .frame(width: 18, height: 18)
-                } else if let part = book.parts.first {
-                    DownloadProgressRing(itemId: part.id)
-                        .frame(width: 18, height: 18)
-                }
+                DownloadingLabel(fraction: transfer.fraction, bytesPerSecond: transfer.bytesPerSecond)
             } else {
                 Image(systemName: isComplete ? "arrow.down.circle.fill" : "arrow.down.circle")
             }
         }
-        .buttonStyle(CircleIconButtonStyle(size: 42, active: isComplete))
+        .buttonStyle(CircleIconButtonStyle(size: 42, active: isComplete, expands: true))
         .disabled(book.parts.isEmpty)
         .help(help(summary, isComplete: isComplete, pending: pending))
         .confirmationDialog("Remove the download of “\(book.title)”?", isPresented: $confirmingRemoval) {

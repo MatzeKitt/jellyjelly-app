@@ -5,6 +5,9 @@ struct PlayerView: View {
 
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
+    #if os(iOS)
+    @FocusState private var keyboardFocus: Bool
+    #endif
 
     var body: some View {
         ZStack {
@@ -14,12 +17,16 @@ struct PlayerView: View {
             VideoSurface(engineView: model.isPictureInPicture ? nil : model.engine?.videoView)
                 .ignoresSafeArea()
 
+            #if os(macOS)
             // Gesture layer: click to pause, double-click for full screen.
             Color.clear
                 .contentShape(Rectangle())
                 .ignoresSafeArea()
                 .onTapGesture(count: 2) { model.toggleFullScreen() }
                 .onTapGesture(count: 1) { model.togglePause() }
+            #else
+            TouchGestureLayer(model: model)
+            #endif
 
             if let text = model.subtitleText {
                 SubtitleOverlay(text: text, scale: app.settings.subtitleScale, raised: model.controlsVisible)
@@ -32,15 +39,22 @@ struct PlayerView: View {
             }
 
             if case let .failed(message) = model.phase {
-                PlayerErrorView(message: message, transcodingAllowed: app.settings.allowTranscoding) {
+                PlayerErrorView(message: message, transcodingAllowed: app.settings.transcodingEnabled) {
                     model.close()
                 }
             }
 
+            #if os(macOS)
             PlayerChrome(model: model)
                 .opacity(model.controlsVisible ? 1 : 0)
                 .allowsHitTesting(model.controlsVisible)
                 .animation(.easeInOut(duration: 0.25), value: model.controlsVisible)
+            #else
+            TouchPlayerChrome(model: model)
+                .opacity(model.controlsVisible ? 1 : 0)
+                .allowsHitTesting(model.controlsVisible)
+                .animation(.easeInOut(duration: 0.25), value: model.controlsVisible)
+            #endif
 
             if model.showStats {
                 StatsOverlay(model: model)
@@ -81,11 +95,46 @@ struct PlayerView: View {
         }
         .animation(.easeInOut(duration: 0.2), value: model.showStats)
         .preferredColorScheme(.dark)
+        #if os(macOS)
         .onAppear {
             // A text field left focused behind the player would swallow the playback keys.
             NSApp.mainWindow?.makeFirstResponder(nil)
         }
+        #else
+        .statusBarHidden()
+        .persistentSystemOverlays(model.controlsVisible ? .automatic : .hidden)
+        // Shortcuts from a hardware keyboard, like on the Mac.
+        .focusable()
+        .focusEffectDisabled()
+        .focused($keyboardFocus)
+        .onKeyPress(phases: .down) { press in
+            handle(press) ? .handled : .ignored
+        }
+        .onAppear {
+            keyboardFocus = true
+        }
+        #endif
     }
+
+    #if os(iOS)
+    private func handle(_ press: KeyPress) -> Bool {
+        // Command shortcuts belong to the menu bar.
+        guard !press.modifiers.contains(.command) else {
+            return false
+        }
+        let key: PlayerModel.Key = switch press.key {
+        case .space: .space
+        case .leftArrow: .left
+        case .rightArrow: .right
+        case .upArrow: .up
+        case .downArrow: .down
+        case .escape: .escape
+        case .return: .returnKey
+        default: .character(press.characters)
+        }
+        return model.handleKey(key, shift: press.modifiers.contains(.shift))
+    }
+    #endif
 }
 
 private extension PlayerModel.Phase {
@@ -97,7 +146,8 @@ private extension PlayerModel.Phase {
     }
 }
 
-/// Hosts the active engine's NSView, swapping it when the engine changes.
+/// Hosts the active engine's view, swapping it when the engine changes.
+#if os(macOS)
 struct VideoSurface: NSViewRepresentable {
     var engineView: NSView?
 
@@ -121,6 +171,30 @@ struct VideoSurface: NSViewRepresentable {
         container.addSubview(engineView)
     }
 }
+#else
+struct VideoSurface: UIViewRepresentable {
+    var engineView: UIView?
+
+    func makeUIView(context: Context) -> UIView {
+        let container = UIView()
+        container.backgroundColor = .black
+        return container
+    }
+
+    func updateUIView(_ container: UIView, context: Context) {
+        guard container.subviews.first !== engineView else {
+            return
+        }
+        container.subviews.forEach { $0.removeFromSuperview() }
+        guard let engineView else {
+            return
+        }
+        engineView.frame = container.bounds
+        engineView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        container.addSubview(engineView)
+    }
+}
+#endif
 
 // MARK: - Chrome
 
@@ -236,7 +310,7 @@ private struct PlayerChrome: View {
     }
 }
 
-private struct PlayerIconButton: View {
+struct PlayerIconButton: View {
     var systemImage: String
     var help: LocalizedStringKey
     var active = false
@@ -291,7 +365,7 @@ private struct VolumeControl: View {
     }
 }
 
-private struct SpeedMenu: View {
+struct SpeedMenu: View {
     var model: PlayerModel
 
     var body: some View {
@@ -325,7 +399,7 @@ private struct SpeedMenu: View {
     }
 }
 
-private struct ChapterMenu: View {
+struct ChapterMenu: View {
     var model: PlayerModel
 
     var body: some View {
@@ -356,7 +430,7 @@ private struct ChapterMenu: View {
     }
 }
 
-private struct TrackMenu: View {
+struct TrackMenu: View {
     var title: String
     var emptyMessage: String
     var systemImage: String
@@ -411,7 +485,7 @@ private struct TrackMenu: View {
 
 // MARK: - Seek bar
 
-private struct SeekBar: View {
+struct SeekBar: View {
     var model: PlayerModel
 
     @Environment(\.palette) private var palette
@@ -613,7 +687,7 @@ private struct PlayerErrorView: View {
                 .foregroundStyle(.white.opacity(0.75))
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 480)
-            if !MPVEngine.isAvailable {
+            if !PlaybackSupport.hasMPV {
                 Text(transcodingAllowed
                     ? "Tip: install mpv (`brew install mpv`) so JellyJelly can direct-play MKV, WebM, VP9, AV1, and more."
                     : "Tip: install mpv (`brew install mpv`) so JellyJelly can direct-play MKV, WebM, VP9, AV1, and more, or allow server transcoding in Settings → Playback.")
@@ -627,6 +701,19 @@ private struct PlayerErrorView: View {
         }
         .padding(36)
         .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+}
+
+extension MediaSegment {
+    var skipTitle: String {
+        switch type {
+        case "Intro": String(localized: "Skip Intro")
+        case "Outro": String(localized: "Skip Credits")
+        case "Recap": String(localized: "Skip Recap")
+        case "Preview": String(localized: "Skip Preview")
+        case "Commercial": String(localized: "Skip Sponsor")
+        default: String(localized: "Skip")
+        }
     }
 }
 

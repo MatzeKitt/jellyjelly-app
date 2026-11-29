@@ -41,10 +41,25 @@ struct ClientIdentity: Sendable {
             deviceId = UUID().uuidString.lowercased()
             defaults.set(deviceId, forKey: "deviceId")
         }
+        #if os(macOS)
         let name = Host.current().localizedName ?? "Mac"
+        #else
+        let name = deviceModel
+        #endif
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
         return ClientIdentity(deviceId: deviceId, deviceName: name, version: version)
     }()
+
+    #if os(iOS)
+    /// "iPhone" or "iPad", since iOS hides the name the user gave the device.
+    private static var deviceModel: String {
+        var system = utsname()
+        uname(&system)
+        let machine = withUnsafeBytes(of: &system.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        let model = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] ?? machine
+        return model.hasPrefix("iPad") ? "iPad" : "iPhone"
+    }
+    #endif
 }
 
 /// Thin async wrapper around the Jellyfin REST API.

@@ -40,6 +40,10 @@ struct SubscriptionsView: View {
         }
         .scrollIndicators(.never)
         .ignoresSafeArea(edges: .top)
+        .pullToRefresh {
+            await app.loadChannels()
+            await load()
+        }
         .task(id: app.refreshGeneration) {
             await load()
         }
@@ -102,6 +106,6 @@ struct PageTitle: View {
             }
         }
         .padding(.horizontal, Metrics.pagePadding)
-        .padding(.top, 52)
+        .pageTopPadding(52)
     }
 }

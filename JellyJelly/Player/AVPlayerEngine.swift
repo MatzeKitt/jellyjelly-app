@@ -1,22 +1,28 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import AVFoundation
 import os
 import VideoToolbox
 
-/// Apple's player, used for MP4/MOV files with codecs macOS decodes natively.
+/// Apple's player, used for MP4/MOV files with codecs the system decodes natively, and for the server's HLS streams.
 @MainActor
 final class AVPlayerEngine: PlaybackEngine {
     let kind = EngineKind.avPlayer
     var onEvent: ((EngineEvent) -> Void)?
-    var videoView: NSView { view }
+    var videoView: PlatformView { view }
+    /// The layer showing the video, which system picture in picture takes over on iOS.
+    var playerLayer: AVPlayerLayer { view.playerLayer }
     let rendersSubtitles = false
 
     /// Buffer diagnostics, readable with
     /// `log stream --level info --predicate 'subsystem == "media.kitt.JellyJelly"'`.
     private static let log = Logger(subsystem: "media.kitt.JellyJelly", category: "AVPlayer")
 
-    private let player = AVPlayer()
-    private let view = PlayerLayerView()
+    private let player: AVPlayer
+    private let view: PlayerLayerView
     private var item: AVPlayerItem?
     /// Streams go through a disk cache; downloaded files play straight from disk.
     private var cache: StreamCache?
@@ -55,7 +61,7 @@ final class AVPlayerEngine: PlaybackEngine {
         "av1": kCMVideoCodecType_AV1, "av01": kCMVideoCodecType_AV1,
     ]
 
-    /// macOS ships a hardware VP9 decoder but only offers it to AVFoundation on request.
+    /// macOS and iOS ship a hardware VP9 decoder but only offer it to AVFoundation on request.
     /// Without it, VP9 videos stay black while their audio plays.
     private static let registerSupplementalDecoders: Void = VTRegisterSupplementalVideoDecoderIfAvailable(kCMVideoCodecType_VP9)
 
@@ -90,7 +96,14 @@ final class AVPlayerEngine: PlaybackEngine {
         return VTIsHardwareDecodeSupported(type)
     }
 
-    init() {
+    /// - Parameters:
+    ///   - player: The player to drive. iOS keeps one for every item, so picture in picture survives moving to the next video.
+    ///   - view: The view showing `player`.
+    init(player: AVPlayer? = nil, view: PlayerLayerView? = nil) {
+        let player = player ?? AVPlayer()
+        let view = view ?? PlayerLayerView()
+        self.player = player
+        self.view = view
         Self.registerSupplementalDecoders
         view.playerLayer.player = player
         player.automaticallyWaitsToMinimizeStalling = true
@@ -500,6 +513,7 @@ final class AVPlayerEngine: PlaybackEngine {
     }
 }
 
+#if os(macOS)
 final class PlayerLayerView: NSView {
     let playerLayer = AVPlayerLayer()
 
@@ -516,3 +530,26 @@ final class PlayerLayerView: NSView {
         fatalError("init(coder:) has not been implemented")
     }
 }
+#else
+final class PlayerLayerView: UIView {
+    let playerLayer: AVPlayerLayer
+
+    override init(frame: CGRect) {
+        playerLayer = AVPlayerLayer()
+        super.init(frame: frame)
+        backgroundColor = .black
+        layer.addSublayer(playerLayer)
+        playerLayer.videoGravity = .resizeAspect
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        playerLayer.frame = bounds
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+}
+#endif

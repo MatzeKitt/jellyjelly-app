@@ -34,7 +34,7 @@ struct DownloadsView: View {
 
                 if downloads.records.isEmpty {
                     EmptyStateView(systemImage: "arrow.down.circle", title: String(localized: "No downloads yet"),
-                                   message: String(localized: "Right-click a movie, episode, video, song, or audiobook and choose “Download” to use it offline. Seasons, series, channels, albums, and playlists can be downloaded in one go."))
+                                   message: platformText(mac: String(localized: "Right-click a movie, episode, video, song, or audiobook and choose “Download” to use it offline. Seasons, series, channels, albums, and playlists can be downloaded in one go."), touch: String(localized: "Touch and hold a movie, episode, video, song, or audiobook and choose “Download” to use it offline. Seasons, series, channels, albums, and playlists can be downloaded in one go.")))
                         .frame(height: 400)
                 }
             }
@@ -42,6 +42,9 @@ struct DownloadsView: View {
         }
         .scrollIndicators(.never)
         .ignoresSafeArea(edges: .top)
+        .pullToRefresh {
+            await downloads.refreshUserData()
+        }
         .task(id: app.refreshGeneration) {
             await downloads.refreshUserData()
         }

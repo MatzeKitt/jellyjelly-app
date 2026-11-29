@@ -12,7 +12,9 @@ struct SettingsView: View {
 
     var body: some View {
         @Bindable var settings = app.settings
+        #if os(macOS)
         @Bindable var updater = Updater.shared
+        #endif
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 if embedded {
@@ -21,7 +23,7 @@ struct SettingsView: View {
                 }
 
                 SettingsGroup(title: "Appearance", systemImage: "paintpalette.fill") {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 14)], spacing: 14) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: Metrics.compact(150, phone: 130)), spacing: 14)], spacing: 14) {
                         ForEach(ThemeScheme.allCases) { scheme in
                             ThemeSwatch(scheme: scheme, selected: settings.theme == scheme) {
                                 withAnimation(.easeInOut(duration: 0.3)) {
@@ -31,6 +33,7 @@ struct SettingsView: View {
                         }
                     }
                     Divider().overlay(palette.hairline)
+                    #if os(macOS)
                     SettingsRow("Language", detail: settings.languageNeedsRestart ? "JellyJelly needs to restart to switch the language." : nil) {
                         HStack(spacing: 10) {
                             if settings.languageNeedsRestart {
@@ -43,6 +46,15 @@ struct SettingsView: View {
                             .fixedSize()
                         }
                     }
+                    #else
+                    SettingsRow("Language", detail: "Choose the language of JellyJelly in the Settings app.") {
+                        Button("Open Settings") {
+                            if let url = URL(string: UIApplication.openSettingsURLString) {
+                                UIApplication.shared.open(url)
+                            }
+                        }
+                    }
+                    #endif
                 }
 
                 SettingsGroup(title: "YouTube", systemImage: "play.rectangle.fill") {
@@ -68,7 +80,11 @@ struct SettingsView: View {
                                     app.refresh()
                                 }
                             ))
+                            #if os(macOS)
                             .toggleStyle(.checkbox)
+                            #else
+                            .tint(palette.accent)
+                            #endif
                         }
                     }
                     Divider().overlay(palette.hairline)
@@ -91,6 +107,7 @@ struct SettingsView: View {
                 }
 
                 SettingsGroup(title: "Playback", systemImage: "play.circle.fill") {
+                    #if os(macOS)
                     SettingsRow("Player engine", detail: engineDetail) {
                         Picker("", selection: $settings.enginePreference) {
                             ForEach(PlayerEnginePreference.allCases) { Text($0.title).tag($0) }
@@ -98,6 +115,12 @@ struct SettingsView: View {
                         .labelsHidden()
                         .fixedSize()
                     }
+                    #else
+                    SettingsRow("Player", detail: "Videos the device can't decode itself, like MKV or VP9, are transcoded by the server. This takes processing power on the server and can lower the quality. Downloads always play the original file.") {
+                        Text("AVPlayer")
+                            .foregroundStyle(palette.secondaryText)
+                    }
+                    #endif
                     SettingsRow("When a video was started before") {
                         Picker("", selection: $settings.resumeBehavior) {
                             ForEach(ResumeBehavior.allCases) { Text($0.title).tag($0) }
@@ -115,21 +138,29 @@ struct SettingsView: View {
                         .labelsHidden()
                         .fixedSize()
                     }
+                    #if os(macOS)
                     SettingsRow("Open player in full screen") {
                         Toggle("", isOn: $settings.openPlayerFullScreen).labelsHidden().toggleStyle(.switch)
                     }
                     SettingsRow("Picture in picture when switching apps", detail: "A playing video moves into a floating window when you switch to another app and back into the player when you return.") {
                         Toggle("", isOn: $settings.autoPictureInPicture).labelsHidden().toggleStyle(.switch)
                     }
+                    #else
+                    SettingsRow("Picture in picture when leaving the app", detail: "A playing video moves into picture in picture when you go to the Home Screen or another app, and back into the player when you return.") {
+                        Toggle("", isOn: $settings.autoPictureInPicture).labelsHidden().toggleStyle(.switch)
+                    }
+                    #endif
                     SettingsRow("Show stats when playback starts") {
                         Toggle("", isOn: $settings.showStatsOnStart).labelsHidden().toggleStyle(.switch)
                     }
+                    #if os(macOS)
                     SettingsRow("Hardware decoding (mpv)") {
                         Toggle("", isOn: $settings.hardwareDecoding).labelsHidden().toggleStyle(.switch)
                     }
                     SettingsRow("Allow server transcoding", detail: "Plays files that neither AVPlayer nor mpv can decode, e.g. MKV or VP9 without mpv installed, by having the server convert them. This takes processing power on the server and can lower the quality. Downloads always play the original file.") {
                         Toggle("", isOn: $settings.allowTranscoding).labelsHidden().toggleStyle(.switch)
                     }
+                    #endif
                 }
 
                 SettingsGroup(title: "Music", systemImage: "music.note") {
@@ -173,9 +204,11 @@ struct SettingsView: View {
                                    seconds % 60 > 0 ? String(localized: "\(seconds % 60) s") : nil].compactMap { $0 }.joined(separator: " ")
                               },
                               detail: "How far ahead of the playhead the player downloads. More buffer rides out network hiccups.")
+                    #if os(macOS)
                     SliderRow(title: "Memory cache (mpv)", value: $settings.cacheSizeMB, range: 128...4096, step: 128,
                               format: { $0 >= 1024 ? String(localized: "\(Double($0) / 1024, format: .number.precision(.fractionLength(1))) GB") : "\($0) MB" },
                               detail: "Upper limit for buffered data. High-bitrate files need more memory for the same buffer length.")
+                    #endif
                     SliderRow(title: "Pre-buffer", value: $settings.prebufferSeconds, range: 1...15, step: 1,
                               format: { "\($0) s" },
                               detail: "Seconds of video to load before starting and after a stall, so playback doesn't stutter.")
@@ -205,6 +238,7 @@ struct SettingsView: View {
                         Text("\(Format.bytes(Double(app.downloads.usedBytes))) in \(app.downloads.records.count) items")
                             .foregroundStyle(palette.secondaryText)
                     }
+                    #if os(macOS)
                     if let directory = app.downloads.directoryURL {
                         SettingsRow("Location") {
                             Button("Show in Finder") {
@@ -214,6 +248,7 @@ struct SettingsView: View {
                             }
                         }
                     }
+                    #endif
                     if !app.downloads.records.isEmpty {
                         Button("Remove All Downloads…") {
                             confirmingRemoveAll = true
@@ -229,44 +264,47 @@ struct SettingsView: View {
                     }
                 }
 
-                SettingsGroup(title: "Keyboard", systemImage: "keyboard.fill") {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ShortcutRow(keys: "Space / K", action: "Play / pause")
-                        ShortcutRow(keys: "← / →  (⇧ for 1 min)", action: "Skip 10 seconds")
-                        ShortcutRow(keys: "↑ / ↓", action: "Volume")
-                        ShortcutRow(keys: "F / double-click", action: "Full screen")
-                        ShortcutRow(keys: "P  (⌥⌘P anywhere)", action: "Picture in picture")
-                        ShortcutRow(keys: "I", action: "Playback stats")
-                        ShortcutRow(keys: "C", action: "Cycle subtitles")
-                        ShortcutRow(keys: "[ / ] / =", action: "Slower / faster / normal speed")
-                        ShortcutRow(keys: "S or Return", action: "Skip intro or segment")
-                        ShortcutRow(keys: "N", action: "Next video")
-                        ShortcutRow(keys: "Esc", action: "Leave full screen or picture in picture, then close player")
-                        ShortcutRow(keys: "⌘[  or mouse back button", action: "Go back")
-                    }
-                    Text("Music")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(palette.tertiaryText)
-                        .padding(.top, 8)
-                    VStack(alignment: .leading, spacing: 6) {
-                        ShortcutRow(keys: "Space", action: "Play / pause")
-                        ShortcutRow(keys: "⌘← / ⌘→", action: "Previous / next song")
-                        ShortcutRow(keys: "⌘↑ / ⌘↓", action: "Volume")
-                        ShortcutRow(keys: "⌘P", action: "Show or hide Now Playing")
-                        ShortcutRow(keys: "⇧⌘L", action: "Lyrics")
-                    }
-                    Text("Audiobooks")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(palette.tertiaryText)
-                        .padding(.top, 8)
-                    VStack(alignment: .leading, spacing: 6) {
-                        ShortcutRow(keys: "Space", action: "Play / pause")
-                        ShortcutRow(keys: "⌘← / ⌘→", action: "Previous / next chapter")
-                        ShortcutRow(keys: "⇧⌘← / ⇧⌘→", action: "Skip back / forward")
-                        ShortcutRow(keys: "⌘P", action: "Show or hide Now Playing")
+                if showsKeyboardShortcuts {
+                    SettingsGroup(title: "Keyboard", systemImage: "keyboard.fill") {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ShortcutRow(keys: "Space / K", action: "Play / pause")
+                            ShortcutRow(keys: "← / →  (⇧ for 1 min)", action: "Skip 10 seconds")
+                            ShortcutRow(keys: "↑ / ↓", action: "Volume")
+                            ShortcutRow(keys: "F / double-click", action: "Full screen")
+                            ShortcutRow(keys: "P  (⌥⌘P anywhere)", action: "Picture in picture")
+                            ShortcutRow(keys: "I", action: "Playback stats")
+                            ShortcutRow(keys: "C", action: "Cycle subtitles")
+                            ShortcutRow(keys: "[ / ] / =", action: "Slower / faster / normal speed")
+                            ShortcutRow(keys: "S or Return", action: "Skip intro or segment")
+                            ShortcutRow(keys: "N", action: "Next video")
+                            ShortcutRow(keys: "Esc", action: "Leave full screen or picture in picture, then close player")
+                            ShortcutRow(keys: "⌘[  or mouse back button", action: "Go back")
+                        }
+                        Text("Music")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(palette.tertiaryText)
+                            .padding(.top, 8)
+                        VStack(alignment: .leading, spacing: 6) {
+                            ShortcutRow(keys: "Space", action: "Play / pause")
+                            ShortcutRow(keys: "⌘← / ⌘→", action: "Previous / next song")
+                            ShortcutRow(keys: "⌘↑ / ⌘↓", action: "Volume")
+                            ShortcutRow(keys: "⌘P", action: "Show or hide Now Playing")
+                            ShortcutRow(keys: "⇧⌘L", action: "Lyrics")
+                        }
+                        Text("Audiobooks")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(palette.tertiaryText)
+                            .padding(.top, 8)
+                        VStack(alignment: .leading, spacing: 6) {
+                            ShortcutRow(keys: "Space", action: "Play / pause")
+                            ShortcutRow(keys: "⌘← / ⌘→", action: "Previous / next chapter")
+                            ShortcutRow(keys: "⇧⌘← / ⇧⌘→", action: "Skip back / forward")
+                            ShortcutRow(keys: "⌘P", action: "Show or hide Now Playing")
+                        }
                     }
                 }
 
+                #if os(macOS)
                 SettingsGroup(title: "Updates", systemImage: "arrow.triangle.2.circlepath.circle.fill") {
                     SettingsRow("Version") {
                         HStack(spacing: 10) {
@@ -284,6 +322,7 @@ struct SettingsView: View {
                             .disabled(!updater.automaticallyChecksForUpdates)
                     }
                 }
+                #endif
 
                 SettingsGroup(title: "Account", systemImage: "person.crop.circle.fill") {
                     SettingsRow("Server") {
@@ -299,11 +338,18 @@ struct SettingsView: View {
                         Text(app.user?.name ?? "")
                             .foregroundStyle(palette.secondaryText)
                     }
+                    #if os(macOS)
                     SettingsRow("mpv") {
                         Text(LibMPV.shared.map { "Loaded from \($0.path) (API \($0.version))" } ?? "Not installed — run `brew install mpv`")
                             .foregroundStyle(palette.secondaryText)
                             .textSelection(.enabled)
                     }
+                    #else
+                    SettingsRow("Version") {
+                        Text(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
+                            .foregroundStyle(palette.secondaryText)
+                    }
+                    #endif
                     if app.phase == .signedIn {
                         Button("Sign Out") {
                             Task { await app.signOut() }
@@ -323,11 +369,21 @@ struct SettingsView: View {
         .background(embedded ? Color.clear : palette.backgroundBottom)
     }
 
+    /// Shortcuts need a keyboard, which only a Mac or an iPad has.
+    private var showsKeyboardShortcuts: Bool {
+        #if os(macOS)
+        true
+        #else
+        UIDevice.current.userInterfaceIdiom == .pad
+        #endif
+    }
+
+    #if os(macOS)
     private var engineDetail: LocalizedStringKey {
-        if MPVEngine.isAvailable {
+        if PlaybackSupport.hasMPV {
             return "Automatic uses AVPlayer, which needs fewer resources, whenever macOS can decode the file itself, and mpv for everything else, like MKV and WebM files. Both play the original file; the server never transcodes."
         }
-        if app.settings.allowTranscoding {
+        if app.settings.transcodingEnabled {
             return "mpv is not installed, so the server transcodes files macOS can't decode itself. Install it with `brew install mpv` to play them directly."
         }
         return "mpv is not installed, so only MP4/MOV files with codecs macOS decodes itself can be played. Install it with `brew install mpv`."
@@ -346,6 +402,7 @@ struct SettingsView: View {
             }
         }
     }
+    #endif
 }
 
 private struct SettingsGroup<Content: View>: View {
@@ -383,19 +440,80 @@ private struct SettingsRow<Control: View>: View {
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 16) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.system(size: 13, weight: .semibold))
-                if let detail {
-                    Text(detail)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(palette.tertiaryText)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+        if Metrics.isPhone {
+            SettingsRowLayout {
+                label
+                control()
             }
-            Spacer(minLength: 20)
-            control()
+        } else {
+            HStack(alignment: .center, spacing: 16) {
+                label
+                Spacer(minLength: 20)
+                control()
+            }
+        }
+    }
+
+    private var label: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+            if let detail {
+                Text(detail)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(palette.tertiaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
+/// Puts a setting's control beside its title, or below it when the control would leave the title too
+/// little room and break it into many lines, like a menu with long options on the iPhone.
+private struct SettingsRowLayout: Layout {
+    var spacing: CGFloat = 20
+    var lineSpacing: CGFloat = 10
+    /// How much of the row's width the title keeps at least when the control sits beside it.
+    var titleShare: CGFloat = 0.55
+
+    private func arrangement(width: CGFloat?, subviews: Subviews) -> (stacked: Bool, title: CGSize, control: CGSize) {
+        guard subviews.count == 2 else {
+            return (false, .zero, .zero)
+        }
+        let control = subviews[1].sizeThatFits(.unspecified)
+        guard let width else {
+            let title = subviews[0].sizeThatFits(.unspecified)
+            return (false, title, control)
+        }
+        if control.width + spacing <= width * (1 - titleShare) {
+            let title = subviews[0].sizeThatFits(ProposedViewSize(width: width - control.width - spacing, height: nil))
+            return (false, title, control)
+        }
+        let title = subviews[0].sizeThatFits(ProposedViewSize(width: width, height: nil))
+        return (true, title, subviews[1].sizeThatFits(ProposedViewSize(width: width, height: nil)))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
+        let (stacked, title, control) = arrangement(width: proposal.width, subviews: subviews)
+        if stacked {
+            return CGSize(width: proposal.width ?? max(title.width, control.width), height: title.height + lineSpacing + control.height)
+        }
+        return CGSize(width: proposal.width ?? title.width + spacing + control.width, height: max(title.height, control.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) {
+        guard subviews.count == 2 else {
+            return
+        }
+        let (stacked, title, control) = arrangement(width: bounds.width, subviews: subviews)
+        if stacked {
+            subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: title.height))
+            subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY + title.height + lineSpacing),
+                              proposal: ProposedViewSize(control))
+        } else {
+            subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading,
+                              proposal: ProposedViewSize(width: bounds.width - control.width - spacing, height: title.height))
+            subviews[1].place(at: CGPoint(x: bounds.maxX, y: bounds.midY), anchor: .trailing, proposal: ProposedViewSize(control))
         }
     }
 }

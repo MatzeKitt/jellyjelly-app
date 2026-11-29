@@ -42,6 +42,9 @@ struct ChannelView: View {
         }
         .scrollIndicators(.never)
         .ignoresSafeArea(edges: .top)
+        .pullToRefresh {
+            await load(reset: true)
+        }
         .task(id: "\(unwatchedOnly)|\(oldestFirst)|\(app.refreshGeneration)") {
             await load(reset: true)
         }
@@ -81,18 +84,20 @@ struct ChannelView: View {
             }
             LinearGradient(colors: [.clear, palette.backgroundTop], startPoint: .center, endPoint: .bottom)
         }
-        .frame(height: 260)
+        .frame(height: Metrics.compact(260, phone: 200))
         .clipped()
     }
 
     private var header: some View {
-        HStack(alignment: .center, spacing: 24) {
-            ChannelAvatar(url: app.client?.avatarURL(channel, width: 300), name: channel.name, size: 120)
+        HStack(alignment: .center, spacing: Metrics.compact(24, phone: 16)) {
+            ChannelAvatar(url: app.client?.avatarURL(channel, width: 300), name: channel.name, size: Metrics.compact(120, phone: 84))
                 .overlay(Circle().strokeBorder(palette.backgroundTop, lineWidth: 4))
                 .shadow(color: .black.opacity(0.4), radius: 14, y: 6)
             VStack(alignment: .leading, spacing: 8) {
                 Text(channel.displayName)
-                    .font(.system(size: 34, weight: .heavy))
+                    .font(.system(size: Metrics.compact(34, phone: 26), weight: .heavy))
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
                 HStack(spacing: 12) {
                     if let count = channel.recursiveItemCount {
                         Text("\(count) videos")
@@ -112,51 +117,77 @@ struct ChannelView: View {
             Spacer()
         }
         .padding(.horizontal, Metrics.pagePadding)
-        .padding(.top, -80)
+        .padding(.top, Metrics.compact(-80, phone: -60))
     }
 
+    @ViewBuilder
     private var controls: some View {
-        HStack(spacing: 10) {
-            Button {
-                app.play(channel)
-            } label: {
-                Label("Play Oldest Unwatched", systemImage: "play.fill")
+        if Metrics.isPhone {
+            // The buttons and the filters each get lines of their own instead of scrolling sideways.
+            VStack(alignment: .leading, spacing: 16) {
+                ActionRows {
+                    playButton
+                } secondary: {
+                    itemButtons
+                }
+                HStack(spacing: 10) {
+                    filters
+                }
             }
-            .buttonStyle(AccentButtonStyle())
-
-            Button {
-                app.togglePlayed(channel)
-            } label: {
-                Label(channel.isPlayed ? "Mark All Unwatched" : "Mark All Watched", systemImage: "checkmark.circle")
+            .padding(.horizontal, Metrics.pagePadding)
+        } else {
+            ControlRow {
+                playButton
+                itemButtons
+                Spacer()
+                filters
             }
-            .buttonStyle(AccentButtonStyle(prominent: false))
-
-            Button {
-                app.toggleFavorite(channel)
-            } label: {
-                Image(systemName: channel.isFavorite ? "heart.fill" : "heart")
-            }
-            .buttonStyle(CircleIconButtonStyle(size: 42, active: channel.isFavorite))
-
-            ContainerDownloadButton(container: channel, title: String(localized: "Download"))
-
-            Spacer()
-
-            Button {
-                unwatchedOnly.toggle()
-            } label: {
-                FilterChip(title: String(localized: "Unwatched"), systemImage: "eye.slash", active: unwatchedOnly)
-            }
-            .buttonStyle(.plain)
-
-            Button {
-                oldestFirst.toggle()
-            } label: {
-                FilterChip(title: oldestFirst ? String(localized: "Oldest First") : String(localized: "Newest First"), systemImage: "arrow.up.arrow.down", active: false)
-            }
-            .buttonStyle(.plain)
         }
-        .padding(.horizontal, Metrics.pagePadding)
+    }
+
+    private var playButton: some View {
+        Button {
+            app.play(channel)
+        } label: {
+            Label("Play Oldest Unwatched", systemImage: "play.fill")
+        }
+        .buttonStyle(AccentButtonStyle())
+    }
+
+    @ViewBuilder
+    private var itemButtons: some View {
+        Button {
+            app.togglePlayed(channel)
+        } label: {
+            Label(channel.isPlayed ? "Mark All Unwatched" : "Mark All Watched", systemImage: "checkmark.circle")
+        }
+        .buttonStyle(AccentButtonStyle(prominent: false))
+
+        Button {
+            app.toggleFavorite(channel)
+        } label: {
+            Image(systemName: channel.isFavorite ? "heart.fill" : "heart")
+        }
+        .buttonStyle(CircleIconButtonStyle(size: 42, active: channel.isFavorite))
+
+        ContainerDownloadButton(container: channel, title: String(localized: "Download"))
+    }
+
+    @ViewBuilder
+    private var filters: some View {
+        Button {
+            unwatchedOnly.toggle()
+        } label: {
+            FilterChip(title: String(localized: "Unwatched"), systemImage: "eye.slash", active: unwatchedOnly)
+        }
+        .buttonStyle(.plain)
+
+        Button {
+            oldestFirst.toggle()
+        } label: {
+            FilterChip(title: oldestFirst ? String(localized: "Oldest First") : String(localized: "Newest First"), systemImage: "arrow.up.arrow.down", active: false)
+        }
+        .buttonStyle(.plain)
     }
 
     private func load(reset: Bool) async {

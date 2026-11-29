@@ -25,6 +25,8 @@ struct MusicHomeView: View {
                     .buttonStyle(AccentButtonStyle())
                     .padding(.trailing, Metrics.pagePadding)
                 }
+                CompactMusicSections()
+                    .padding(.top, -24)
 
                 if !recentlyPlayed.isEmpty {
                     songShelf(String(localized: "Recently Played"), recentlyPlayed)
@@ -72,6 +74,9 @@ struct MusicHomeView: View {
         }
         .scrollIndicators(.never)
         .ignoresSafeArea(edges: .top)
+        .pullToRefresh {
+            await load()
+        }
         .task(id: app.refreshGeneration) {
             await load()
         }

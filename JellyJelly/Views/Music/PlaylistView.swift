@@ -29,14 +29,15 @@ struct PlaylistView: View {
                     .listRowBackground(Color.clear)
             } else if tracks.isEmpty {
                 EmptyStateView(systemImage: "music.note.list", title: String(localized: "This playlist is empty"),
-                               message: String(localized: "Right-click a song, album, or artist and choose “Add to Playlist”."))
+                               message: platformText(mac: String(localized: "Right-click a song, album, or artist and choose “Add to Playlist”."), touch: String(localized: "Touch and hold a song, album, or artist and choose “Add to Playlist”.")))
                     .frame(height: 280)
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
             }
 
             ForEach(Array(tracks.enumerated()), id: \.element.entryKey) { index, track in
-                TrackRow(item: track, number: index + 1, showsArtwork: true, showsAlbum: true, onPlay: {
+                // The iPhone keeps each row to the song itself, leaving out its position and album.
+                TrackRow(item: track, number: Metrics.isPhone ? nil : index + 1, showsArtwork: true, showsAlbum: !Metrics.isPhone, onPlay: {
                     app.music.play(tracks, startingAt: index)
                 }, extraMenu: AnyView(
                     Button(role: .destructive) {
@@ -60,6 +61,9 @@ struct PlaylistView: View {
         .scrollContentBackground(.hidden)
         .scrollIndicators(.never)
         .ignoresSafeArea(edges: .top)
+        .pullToRefresh {
+            await load()
+        }
         .task(id: "\(app.refreshGeneration)|\(app.playlistGeneration)") {
             await load()
         }
@@ -96,7 +100,7 @@ struct PlaylistView: View {
             }
             .buttonStyle(AccentButtonStyle(prominent: false))
             .disabled(tracks.isEmpty)
-
+        } secondaryActions: {
             Button {
                 app.toggleFavorite(playlist)
             } label: {

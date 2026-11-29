@@ -71,6 +71,10 @@ struct HomeView: View {
         }
         .scrollIndicators(.never)
         .ignoresSafeArea(edges: .top)
+        .pullToRefresh {
+            await app.loadChannels()
+            await load()
+        }
         .task(id: app.refreshGeneration) {
             await load()
         }
@@ -129,16 +133,44 @@ struct FeedSection: View {
         limit.map { Array(feed.items.prefix($0)) } ?? feed.items
     }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .firstTextBaseline) {
-                SectionHeader(title: String(localized: "New from Your Channels"), subtitle: feed.total > 0 ? String(localized: "\(feed.total) unwatched") : nil)
-                Spacer()
-                FeedOrderMenu {
-                    Task { await feed.reload(app) }
+    /// The title with the number of unwatched videos and the sort order. The iPhone gives the title a line
+    /// of its own and puts the rest below it.
+    @ViewBuilder
+    private var header: some View {
+        let title = String(localized: "New from Your Channels")
+        let unwatched = feed.total > 0 ? String(localized: "\(feed.total) unwatched") : nil
+        if Metrics.isPhone {
+            VStack(alignment: .leading, spacing: 6) {
+                SectionHeader(title: title)
+                HStack(alignment: .center) {
+                    if let unwatched {
+                        Text(unwatched)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(palette.accent)
+                    }
+                    Spacer()
+                    orderMenu
                 }
             }
-            .padding(.horizontal, Metrics.pagePadding)
+        } else {
+            HStack(alignment: .firstTextBaseline) {
+                SectionHeader(title: title, subtitle: unwatched)
+                Spacer()
+                orderMenu
+            }
+        }
+    }
+
+    private var orderMenu: some View {
+        FeedOrderMenu {
+            Task { await feed.reload(app) }
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            header
+                .padding(.horizontal, Metrics.pagePadding)
 
             ChannelStrip(selection: Binding(
                 get: { feed.channelFilter },

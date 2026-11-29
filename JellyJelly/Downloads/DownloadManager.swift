@@ -38,9 +38,35 @@ enum DownloadStatus: Equatable {
 struct DownloadProgress: Equatable {
     var received: Int64
     var expected: Int64
+    /// The transfer rate, smoothed over the last seconds.
+    var bytesPerSecond: Double = 0
+    /// When and at how many bytes the rate was last measured.
+    var sampledAt = Date.now
+    var sampledBytes: Int64 = 0
 
     var fraction: Double? {
         expected > 0 ? min(1, Double(received) / Double(expected)) : nil
+    }
+
+    /// The progress after more bytes arrived, measuring the rate about once a second.
+    func advanced(to received: Int64, expected: Int64, at now: Date = .now) -> DownloadProgress {
+        var next = self
+        next.received = received
+        next.expected = expected
+        // A resumed transfer reports everything from before at once, which isn't the speed.
+        guard self.received > 0 else {
+            next.sampledAt = now
+            next.sampledBytes = received
+            return next
+        }
+        let elapsed = now.timeIntervalSince(sampledAt)
+        if elapsed >= 1 {
+            let rate = max(0, Double(received - sampledBytes) / elapsed)
+            next.bytesPerSecond = bytesPerSecond > 0 ? bytesPerSecond * 0.6 + rate * 0.4 : rate
+            next.sampledAt = now
+            next.sampledBytes = received
+        }
+        return next
     }
 }
 
@@ -194,6 +220,24 @@ final class DownloadManager {
 
     func progress(of itemId: String) -> DownloadProgress? {
         progress[itemId]
+    }
+
+    /// How far several downloads are together, counting finished ones as complete, and their combined speed.
+    func transfer(of itemIds: [String]) -> (fraction: Double, bytesPerSecond: Double) {
+        guard !itemIds.isEmpty else {
+            return (0, 0)
+        }
+        var done = 0.0
+        var speed = 0.0
+        for id in itemIds {
+            if statuses[id] == .completed {
+                done += 1
+            } else if let progress = progress[id] {
+                done += progress.fraction ?? 0
+                speed += progress.bytesPerSecond
+            }
+        }
+        return (done / Double(itemIds.count), speed)
     }
 
     func offlineCopy(of itemId: String) -> OfflineCopy? {
@@ -466,7 +510,8 @@ final class DownloadManager {
         guard transfers[itemId]?.taskIdentifier == taskId else {
             return
         }
-        progress[itemId] = DownloadProgress(received: received, expected: expected > 0 ? expected : records[itemId]?.expectedBytes ?? 0)
+        let expected = expected > 0 ? expected : records[itemId]?.expectedBytes ?? 0
+        progress[itemId] = (progress[itemId] ?? DownloadProgress(received: 0, expected: expected)).advanced(to: received, expected: expected)
     }
 
     private func transferCompleted(_ itemId: String, taskId: Int, outcome: DownloadSessionDelegate.Outcome) {

@@ -3,6 +3,7 @@ import SwiftUI
 struct RootView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
+    @State private var topSafeArea: CGFloat = 0
 
     var body: some View {
         @Bindable var app = app
@@ -38,6 +39,10 @@ struct RootView: View {
                     .zIndex(10)
             }
         }
+        #if os(iOS)
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { topSafeArea = $0 }
+        .environment(\.topSafeArea, topSafeArea)
+        #endif
         .animation(.easeInOut(duration: 0.25), value: app.phase)
         .animation(.easeInOut(duration: 0.2), value: app.showsFullPlayer)
         .animation(.easeInOut(duration: 0.18), value: app.resumePrompt?.id)
@@ -137,62 +142,173 @@ struct AppMark: View {
 struct MainView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    #endif
 
     var body: some View {
+        #if os(iOS)
+        if sizeClass == .compact {
+            CompactTabView()
+        } else {
+            sidebarLayout
+        }
+        #else
+        sidebarLayout
+        #endif
+    }
+
+    private var sidebarLayout: some View {
         HStack(spacing: 0) {
             Sidebar()
             ContentStack()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .ignoresSafeArea()
+        .ignoresSafeArea(edges: [.top, .horizontal])
     }
+}
+
+/// Where a navigation stack is: its section page and the pages opened from there.
+struct NavigationPlace: Hashable {
+    var section: SidebarSection
+    var path: [Route]
 }
 
 /// Keeps every screen of the navigation stack alive so scroll positions survive "Back".
 struct ContentStack: View {
+    /// The place to show instead of the app's current one. The phone's tabs keep the stack of a tab
+    /// that isn't selected alive this way, so it's still loaded when switching back to it.
+    var place: NavigationPlace?
+
     @Environment(AppModel.self) private var app
+    private var section: SidebarSection { place?.section ?? app.section }
+    private var path: [Route] { place?.path ?? app.path }
     @Environment(\.palette) private var palette
+    @Environment(\.isCompactLayout) private var isCompactLayout
+    @Environment(\.topSafeArea) private var topSafeArea
+    /// How far the top page is pulled aside by swiping back from the screen's edge.
+    @State private var swipeOffset: CGFloat = 0
+    @State private var width: CGFloat = 0
+
+    private var canGoBack: Bool { !path.isEmpty || returnsToBrowse }
+
+    /// In the compact layout, a page opened from the More tab goes back to its list.
+    private var returnsToBrowse: Bool {
+        guard isCompactLayout, path.isEmpty else {
+            return false
+        }
+        switch section {
+        case .search, .favorites, .downloads, .library, .settings: return true
+        case let .audiobooks(id): return id != app.audiobookLibraries.first?.id
+        case .music: return !app.hasMusic
+        case .subscriptions: return !app.hasYouTube
+        case .home, .browse: return false
+        }
+    }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             sectionView
-                .opacity(app.path.isEmpty ? 1 : 0)
-                .allowsHitTesting(app.path.isEmpty)
-                .id(app.section)
+                // Section pages have no back button on the Mac; the one leading back to the Library tab needs room.
+                .environment(\.topSafeArea, topSafeArea + (returnsToBrowse ? 44 : 0))
+                .opacity(path.isEmpty || isRevealed(-1) ? 1 : 0)
+                .allowsHitTesting(path.isEmpty)
+                .offset(x: layerOffset(-1))
+                .id(section)
 
-            ForEach(Array(app.path.enumerated()), id: \.offset) { index, route in
+            ForEach(Array(path.enumerated()), id: \.offset) { index, route in
                 routeView(route)
                     .id(route)
-                    .opacity(index == app.path.count - 1 ? 1 : 0)
-                    .allowsHitTesting(index == app.path.count - 1)
+                    .opacity(index == path.count - 1 || isRevealed(index) ? 1 : 0)
+                    .allowsHitTesting(index == path.count - 1)
+                    .offset(x: layerOffset(index))
                     .transition(.opacity.combined(with: .move(edge: .trailing)))
             }
 
-            if !app.path.isEmpty {
+            if canGoBack {
                 Button {
                     withAnimation(.easeOut(duration: 0.2)) {
-                        app.goBack()
+                        goBack()
                     }
                 } label: {
                     Image(systemName: "chevron.left")
                 }
                 .buttonStyle(CircleIconButtonStyle(size: 38))
                 .help("Back (⌘[)")
-                .padding(.leading, 24)
-                .padding(.top, 34)
+                .padding(.leading, Metrics.isPhone ? 12 : 24)
+                .pageTopPadding(34)
                 .transition(.opacity)
             }
         }
-        .animation(.easeOut(duration: 0.22), value: app.path.count)
+        .animation(.easeOut(duration: 0.22), value: path.count)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            NowPlayingBar()
+            // The compact layout shows the player in the tab bar instead.
+            if !isCompactLayout {
+                NowPlayingBar()
+            }
         }
         .animation(.easeOut(duration: 0.25), value: app.music.current == nil)
+        #if os(iOS)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .gesture(EdgeSwipeGesture(isEnabled: canGoBack) { translation in
+            swipeOffset = max(0, translation)
+        } onEnded: { translation, velocity in
+            finishSwipe(translation: translation, velocity: velocity)
+        })
+        #endif
+    }
+
+    private func goBack() {
+        if path.isEmpty {
+            app.section = .browse
+        } else {
+            app.goBack()
+        }
+    }
+
+    /// The index of the page on top, where -1 stands for the section page.
+    private var topIndex: Int { path.count - 1 }
+
+    /// Whether a page shows because the one above it is being swiped away.
+    private func isRevealed(_ index: Int) -> Bool {
+        swipeOffset > 0 && index == topIndex - 1
+    }
+
+    /// The top page follows the finger, while the one below slides in a little behind it, like in a navigation stack.
+    private func layerOffset(_ index: Int) -> CGFloat {
+        if index == topIndex {
+            return swipeOffset
+        }
+        if isRevealed(index) {
+            return -(width - swipeOffset) * 0.3
+        }
+        return 0
+    }
+
+    /// Goes back once the page is swiped far or fast enough, otherwise lets it snap back.
+    private func finishSwipe(translation: CGFloat, velocity: CGFloat) {
+        guard translation > width * 0.35 || (velocity > 500 && translation > 0) else {
+            withAnimation(.spring(duration: 0.3)) {
+                swipeOffset = 0
+            }
+            return
+        }
+        withAnimation(.easeOut(duration: 0.2)) {
+            swipeOffset = width
+        } completion: {
+            // The page is off screen already, so it shouldn't animate out a second time.
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                goBack()
+                swipeOffset = 0
+            }
+        }
     }
 
     @ViewBuilder
     private var sectionView: some View {
-        switch app.section {
+        switch section {
         case .home:
             HomeView()
         case .subscriptions:
@@ -221,6 +337,8 @@ struct ContentStack: View {
             }
         case .settings:
             SettingsView(embedded: true)
+        case .browse:
+            LibraryBrowseView()
         }
     }
 
@@ -310,7 +428,60 @@ struct ResumePrompt: View {
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.white.opacity(0.1)))
             .shadow(color: .black.opacity(0.5), radius: 40, y: 20)
+            #if os(macOS)
             .onExitCommand { app.resumePrompt = nil }
+            #else
+            .onKeyPress(.escape) {
+                app.resumePrompt = nil
+                return .handled
+            }
+            #endif
         }
     }
 }
+
+#if os(iOS)
+/// Swiping from the screen's left edge, like going back in a navigation stack. It takes precedence over
+/// scroll views, so swiping back works on pages with carousels too.
+struct EdgeSwipeGesture: UIGestureRecognizerRepresentable {
+    var isEnabled: Bool
+    var onChanged: (CGFloat) -> Void
+    /// Called with the distance and speed of the swipe, both zero when it was cancelled.
+    var onEnded: (CGFloat, CGFloat) -> Void
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            other.view is UIScrollView
+        }
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
+        Coordinator()
+    }
+
+    func makeUIGestureRecognizer(context: Context) -> UIScreenEdgePanGestureRecognizer {
+        let recognizer = UIScreenEdgePanGestureRecognizer()
+        recognizer.edges = .left
+        recognizer.delegate = context.coordinator
+        return recognizer
+    }
+
+    func updateUIGestureRecognizer(_ recognizer: UIScreenEdgePanGestureRecognizer, context: Context) {
+        recognizer.isEnabled = isEnabled
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UIScreenEdgePanGestureRecognizer, context: Context) {
+        let translation = recognizer.translation(in: recognizer.view).x
+        switch recognizer.state {
+        case .began, .changed:
+            onChanged(translation)
+        case .ended:
+            onEnded(translation, recognizer.velocity(in: recognizer.view).x)
+        case .cancelled, .failed:
+            onEnded(0, 0)
+        default:
+            break
+        }
+    }
+}
+#endif

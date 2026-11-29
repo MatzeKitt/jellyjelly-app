@@ -23,6 +23,9 @@ struct AudiobookView: View {
         }
         .scrollIndicators(.never)
         .ignoresSafeArea(edges: .top)
+        .pullToRefresh {
+            await load()
+        }
         .task(id: "\(seed.id)|\(app.refreshGeneration)") {
             await load()
         }
@@ -70,7 +73,7 @@ struct AudiobookView: View {
                     }
                     .buttonStyle(AccentButtonStyle(prominent: false))
                 }
-
+            } secondaryActions: {
                 Button {
                     app.toggleFavorite(book.item)
                 } label: {
@@ -129,7 +132,8 @@ struct AudiobookView: View {
                     Capsule().fill(palette.accent).frame(width: proxy.size.width * fraction)
                 }
             }
-            .frame(width: 420, height: 6)
+            .frame(maxWidth: 420)
+            .frame(height: 6)
             HStack(spacing: 6) {
                 Text("\(Format.duration(book.duration - position)) left · \(Int((fraction * 100).rounded()))%")
                 if let chapter, book.chapters.count > 1 {

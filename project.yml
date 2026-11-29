@@ -1,8 +1,9 @@
 name: JellyJelly
 options:
-  bundleIdPrefix: media.kitt
+  bundleIdPrefix: com.kittmedia
   deploymentTarget:
     macOS: "26.0"
+    iOS: "26.2"
   createIntermediateGroups: true
   xcodeVersion: "27.1"
 settings:
@@ -32,9 +33,11 @@ targets:
           - "Vendor/mpv/*.h"
     dependencies:
       - package: Sparkle
+    # Shared schemes, so each platform has its own regardless of what Xcode created per user.
+    scheme: {}
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: media.kitt.JellyJelly
+        PRODUCT_BUNDLE_IDENTIFIER: com.kittmedia.JellyJelly
         PRODUCT_NAME: JellyJelly
         INFOPLIST_FILE: JellyJelly/Resources/Info.plist
         SWIFT_OBJC_BRIDGING_HEADER: JellyJelly/Player/MPV/JellyJelly-Bridging-Header.h
@@ -44,3 +47,27 @@ targets:
         CODE_SIGN_ENTITLEMENTS: JellyJelly/Resources/JellyJelly.entitlements
         GCC_PREPROCESSOR_DEFINITIONS: "$(inherited) GL_SILENCE_DEPRECATION=1"
         OTHER_SWIFT_FLAGS: "$(inherited) -Xcc -DGL_SILENCE_DEPRECATION"
+  JellyJelly iOS:
+    type: application
+    platform: iOS
+    sources:
+      - path: JellyJelly
+        excludes:
+          - "Vendor/**"
+          - "Player/MPV/**"
+          - "App/Updater.swift"
+          - "Resources/Info.plist"
+          - "Resources/JellyJelly.entitlements"
+      - path: Support/iOS/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    scheme: {}
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kittmedia.JellyJelly
+        PRODUCT_NAME: JellyJelly
+        INFOPLIST_FILE: Support/iOS/Info.plist
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        SUPPORTS_MACCATALYST: NO
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO

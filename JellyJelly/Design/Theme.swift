@@ -96,8 +96,227 @@ extension Color {
     }
 }
 
+@MainActor
 enum Metrics {
-    static let pagePadding: CGFloat = 40
-    static let cardCorner: CGFloat = 12
-    static let shelfSpacing: CGFloat = 18
+    /// The side margin of pages; narrower on the iPhone's small screen.
+    static var pagePadding: CGFloat { isPhone ? 18 : 40 }
+    nonisolated static let cardCorner: CGFloat = 12
+    static var shelfSpacing: CGFloat { isPhone ? 12 : 18 }
+    /// How far the Mac's hidden title bar reaches into a page, which fixed top paddings of pages include.
+    nonisolated static let titleBarHeight: CGFloat = 34
+
+    static var isPhone: Bool {
+        #if os(iOS)
+        UIDevice.current.userInterfaceIdiom == .phone
+        #else
+        false
+        #endif
+    }
+
+    /// Scales a width designed for the Mac down for the iPhone.
+    static func compact(_ width: CGFloat, phone: CGFloat) -> CGFloat {
+        isPhone ? phone : width
+    }
+}
+
+extension EnvironmentValues {
+    /// The height of the status bar area on iOS, which pages reaching to the top of the screen keep free. Zero on the Mac.
+    @Entry var topSafeArea: CGFloat = 0
+    /// Whether the app shows its tab-based layout for narrow screens, like the iPhone's.
+    @Entry var isCompactLayout = false
+}
+
+private struct PageTopPadding: ViewModifier {
+    var macPadding: CGFloat
+    @Environment(\.topSafeArea) private var topSafeArea
+
+    func body(content: Content) -> some View {
+        #if os(macOS)
+        content.padding(.top, macPadding)
+        #else
+        content.padding(.top, topSafeArea + max(8, macPadding - Metrics.titleBarHeight))
+        #endif
+    }
+}
+
+extension View {
+    /// The top padding of a page that reaches under the Mac's hidden title bar,
+    /// which on iOS keeps the content clear of the status bar instead.
+    func pageTopPadding(_ macPadding: CGFloat) -> some View {
+        modifier(PageTopPadding(macPadding: macPadding))
+    }
+}
+
+/// A row of buttons and filters under a page header. The iPhone scrolls it sideways instead of squeezing it.
+struct ControlRow<Content: View>: View {
+    var spacing: CGFloat = 10
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        if Metrics.isPhone {
+            ScrollView(.horizontal) {
+                HStack(spacing: spacing) {
+                    content
+                }
+                .padding(.horizontal, Metrics.pagePadding)
+            }
+            .scrollIndicators(.never)
+            .scrollClipDisabled()
+        } else {
+            HStack(spacing: spacing) {
+                content
+            }
+            .padding(.horizontal, Metrics.pagePadding)
+        }
+    }
+}
+
+extension View {
+    /// Reloads a page from the server when it's pulled down and let go. Unlike `refreshable`, its spinner shows
+    /// below the status bar, where pages reaching under it would otherwise hide it behind the Dynamic Island.
+    /// Apply it to the page's vertical scroll view or list.
+    func pullToRefresh(_ action: @escaping () async -> Void) -> some View {
+        #if os(iOS)
+        modifier(PullToRefresh(action: action))
+        #else
+        self
+        #endif
+    }
+}
+
+#if os(iOS)
+struct PullToRefresh: ViewModifier {
+    var action: () async -> Void
+
+    @Environment(\.topSafeArea) private var topSafeArea
+    @Environment(\.palette) private var palette
+    /// How far the page is pulled down past its top.
+    @State private var pull: CGFloat = 0
+    @State private var isDragging = false
+    /// Whether letting go now refreshes.
+    @State private var isArmed = false
+    @State private var isRefreshing = false
+
+    private let threshold: CGFloat = 90
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                -(geometry.contentOffset.y + geometry.contentInsets.top)
+            } action: { _, value in
+                pull = max(0, value)
+                if isDragging, !isRefreshing {
+                    isArmed = pull >= threshold
+                }
+            }
+            .onScrollPhaseChange { _, phase in
+                if phase == .interacting {
+                    isDragging = true
+                } else if isDragging {
+                    isDragging = false
+                    if isArmed {
+                        isArmed = false
+                        refresh()
+                    }
+                }
+            }
+            .overlay(alignment: .top) {
+                indicator
+            }
+            .sensoryFeedback(.impact(weight: .light), trigger: isArmed) { _, armed in armed }
+            #if DEBUG
+            .onReceive(NotificationCenter.default.publisher(for: .debugPullToRefresh)) { _ in
+                refresh()
+            }
+            #endif
+    }
+
+    private func refresh() {
+        guard !isRefreshing else {
+            return
+        }
+        isRefreshing = true
+        Task {
+            await action()
+            withAnimation(.easeOut(duration: 0.2)) {
+                isRefreshing = false
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var indicator: some View {
+        let progress = min(1, pull / threshold)
+        if isRefreshing || (isDragging && pull > 4) {
+            ZStack {
+                if isRefreshing {
+                    ProgressView()
+                        .controlSize(.regular)
+                        .tint(palette.text)
+                } else {
+                    Image(systemName: "arrow.down")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(isArmed ? palette.accent : palette.text)
+                        .rotationEffect(.degrees(isArmed ? 180 : 0))
+                        .animation(.easeOut(duration: 0.15), value: isArmed)
+                }
+            }
+            .frame(width: 38, height: 38)
+            .background(.ultraThinMaterial, in: Circle())
+            .opacity(isRefreshing ? 1 : progress)
+            .scaleEffect(isRefreshing ? 1 : 0.6 + 0.4 * progress)
+            .padding(.top, topSafeArea + 8)
+            .transition(.opacity.combined(with: .scale(scale: 0.6)))
+            .allowsHitTesting(false)
+        }
+    }
+}
+
+#if DEBUG
+extension Notification.Name {
+    /// Starts the pull-to-refresh of every page, for checking where its spinner shows.
+    static let debugPullToRefresh = Notification.Name("debugPullToRefresh")
+}
+#endif
+#endif
+
+/// The buttons of an item page: playback first, then what to do with the item, like favoriting,
+/// downloading, or marking it as played. The iPhone gives each group a line of its own.
+struct ActionRows<Primary: View, Secondary: View>: View {
+    var spacing: CGFloat = 12
+    var alignment: HorizontalAlignment = .leading
+    @ViewBuilder var primary: Primary
+    @ViewBuilder var secondary: Secondary
+
+    var body: some View {
+        if Metrics.isPhone {
+            VStack(alignment: alignment, spacing: spacing) {
+                line(primary)
+                line(secondary)
+            }
+        } else {
+            HStack(spacing: spacing) {
+                primary
+                secondary
+            }
+        }
+    }
+
+    /// A line that scrolls sideways when it's still too long for the screen, reaching to its edges.
+    private func line(_ content: some View) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: spacing) {
+                content
+            }
+            ScrollView(.horizontal) {
+                HStack(spacing: spacing) {
+                    content
+                }
+                .padding(.horizontal, Metrics.pagePadding)
+            }
+            .scrollIndicators(.never)
+            .scrollClipDisabled()
+            .padding(.horizontal, -Metrics.pagePadding)
+        }
+    }
 }
