@@ -2,5 +2,15 @@
 .mcp.json
 build/
 DerivedData/
-*.xcodeproj/
 !JellyJelly/Vendor/
+
+# XcodeGen generates the project from project.yml. Only the resolved package
+# versions are kept, which Xcode Cloud needs, as it doesn't resolve packages itself.
+*.xcodeproj/*
+!JellyJelly.xcodeproj/project.xcworkspace/
+JellyJelly.xcodeproj/project.xcworkspace/*
+!JellyJelly.xcodeproj/project.xcworkspace/xcshareddata/
+JellyJelly.xcodeproj/project.xcworkspace/xcshareddata/*
+!JellyJelly.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/
+JellyJelly.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/*
+!JellyJelly.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
