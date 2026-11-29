@@ -28,8 +28,9 @@ if [[ -n "${CI_TAG:-}" ]]; then
 	fi
 	sed -i '' -E "s/^( +MARKETING_VERSION: ).*/\1\"$version\"/" project.yml
 
-	# Annotated tags carry the release notes; a clone may not have the tag object yet.
-	git fetch --quiet --force origin "refs/tags/$CI_TAG:refs/tags/$CI_TAG" || true
+	# Annotated tags carry the release notes; a clone may not have the tag object yet. The braces
+	# matter: zsh reads `$CI_TAG:r` as its `:r` modifier, which strips the ".0" of "v1.0.0".
+	git fetch --quiet --force origin "refs/tags/${CI_TAG}:refs/tags/${CI_TAG}" || true
 	notes="$(git for-each-ref "refs/tags/$CI_TAG" --format='%(contents)')"
 	if [[ -n "$notes" ]]; then
 		mkdir -p TestFlight
