@@ -1,4 +1,9 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
+import AVFoundation
 import MediaPlayer
 import Observation
 
@@ -77,7 +82,10 @@ final class PlayerModel {
     @ObservationIgnored private var startAt: Double
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
     @ObservationIgnored private var hideControlsTask: Task<Void, Never>?
+    #if os(macOS)
     @ObservationIgnored private var keyMonitor: Any?
+    @ObservationIgnored private var workspaceObserver: NSObjectProtocol?
+    #endif
     @ObservationIgnored private var activity: NSObjectProtocol?
     @ObservationIgnored private var appSubtitles: [Int: SubtitleCues] = [:]
     @ObservationIgnored private var appSubtitleIndex: Int?
@@ -92,13 +100,19 @@ final class PlayerModel {
     @ObservationIgnored private var transcodedAudioIndex: Int?
     @ObservationIgnored private var transcodingReason = ""
     @ObservationIgnored private var windowObservers: [NSObjectProtocol] = []
-    @ObservationIgnored private var workspaceObserver: NSObjectProtocol?
     @ObservationIgnored private var reportChain: Task<Void, Never>?
     @ObservationIgnored private var trickplayCache: [Int: CGImage] = [:]
-    @ObservationIgnored private var pictureInPicture: PictureInPictureWindow?
     /// Picture in picture was entered on switching to another app, so returning to the app ends it.
     @ObservationIgnored private var isAutomaticPictureInPicture = false
+    #if os(macOS)
+    @ObservationIgnored private var pictureInPicture: PictureInPictureWindow?
     @ObservationIgnored private weak var mainWindow: NSWindow?
+    #else
+    @ObservationIgnored private var pictureInPicture: SystemPictureInPicture?
+    /// One player and layer for every item, so picture in picture carries on into the next video.
+    @ObservationIgnored private let sharedPlayer = AVPlayer()
+    @ObservationIgnored private let sharedPlayerView = PlayerLayerView()
+    #endif
 
     init(app: AppModel, client: JellyfinClient, item: BaseItem, queue: [BaseItem], startAt: Double) {
         self.app = app
@@ -125,12 +139,19 @@ final class PlayerModel {
     // MARK: - Lifecycle
 
     func start() {
+        #if os(macOS)
         installKeyMonitor()
+        #else
+        setUpPictureInPicture()
+        AudioSession.activate(for: .video)
+        #endif
         observeWindow()
         configureRemoteCommands()
+        #if os(macOS)
         if app.settings.openPlayerFullScreen, let window = NSApp.mainWindow, !window.styleMask.contains(.fullScreen) {
             window.toggleFullScreen(nil)
         }
+        #endif
         tasks.append(Task { await load() })
         tasks.append(Task { await reportLoop() })
         tasks.append(Task { await statsLoop() })
@@ -278,7 +299,9 @@ final class PlayerModel {
             engine.setRate(rate)
         }
         refreshTracks()
+        #if os(macOS)
         pictureInPicture?.setVideoAspectRatio(videoAspectRatio)
+        #endif
     }
 
     /// Width over height of the video stream, as reported by the server.
@@ -292,6 +315,7 @@ final class PlayerModel {
     }
 
     private func makeEngine(for source: MediaSource, preferMPV: Bool) -> (PlaybackEngine, String) {
+        #if os(macOS)
         if transcodingURL != nil {
             return (AVPlayerEngine(), String(localized: "\(transcodingReason); the server transcodes"))
         }
@@ -314,15 +338,26 @@ final class PlayerModel {
             }
             return (AVPlayerEngine(), String(localized: "mpv is not installed; trying AVPlayer"))
         }
+        #else
+        let engine = AVPlayerEngine(player: sharedPlayer, view: sharedPlayerView)
+        if transcodingURL != nil {
+            return (engine, String(localized: "\(transcodingReason); the server transcodes"))
+        }
+        return (engine, AVPlayerEngine.canPlay(source) ? String(localized: "Native container and codecs") : String(localized: "Trying AVPlayer"))
+        #endif
     }
 
     /// Why the server has to transcode the file, or `nil` if it plays as it is.
     /// Only when transcoding is allowed and neither AVPlayer nor mpv can decode the file.
     private func reasonToTranscode(_ source: MediaSource) -> String? {
-        guard app.settings.allowTranscoding, offlineCopy == nil, !MPVEngine.isAvailable, !AVPlayerEngine.canPlay(source) else {
+        guard app.settings.transcodingEnabled, offlineCopy == nil, !PlaybackSupport.hasMPV, !AVPlayerEngine.canPlay(source) else {
             return nil
         }
+        #if os(macOS)
         return String(localized: "mpv is not installed")
+        #else
+        return String(localized: "AVPlayer can't decode the file")
+        #endif
     }
 
     /// Asks the server to transcode the current file into HLS and plays that with AVPlayer.
@@ -412,10 +447,12 @@ final class PlayerModel {
         recordOfflineProgress()
         send(.stopped, stopReport())
         teardown()
+        #if os(macOS)
         // Entering picture in picture already left the automatic full screen.
         if isFullScreen, !isPictureInPicture, app.settings.openPlayerFullScreen, let window = NSApp.mainWindow {
             window.toggleFullScreen(nil)
         }
+        #endif
         app.playerDidClose(after: reportChain)
     }
 
@@ -447,18 +484,20 @@ final class PlayerModel {
         pictureInPicture = nil
         engine?.stop()
         engine = nil
+        windowObservers.forEach(NotificationCenter.default.removeObserver)
+        windowObservers = []
+        #if os(macOS)
         if let keyMonitor {
             NSEvent.removeMonitor(keyMonitor)
         }
         keyMonitor = nil
-        windowObservers.forEach(NotificationCenter.default.removeObserver)
-        windowObservers = []
         if let workspaceObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(workspaceObserver)
         }
         workspaceObserver = nil
-        endActivity()
         NSCursor.setHiddenUntilMouseMoves(false)
+        #endif
+        endActivity()
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         MPNowPlayingInfoCenter.default().playbackState = .stopped
         let commands = MPRemoteCommandCenter.shared()
@@ -518,14 +557,14 @@ final class PlayerModel {
             ended()
         case let .failed(message):
             if !triedFallback, engineKind == .avPlayer, transcodingURL == nil, let source = mediaSource {
-                if MPVEngine.isAvailable {
+                if PlaybackSupport.hasMPV {
                     // AVPlayer rejected the file; mpv decodes nearly everything.
                     triedFallback = true
                     startAt = max(startAt, position)
                     startEngine(for: source, preferMPV: true)
                     return
                 }
-                if app.settings.allowTranscoding, offlineCopy == nil {
+                if app.settings.transcodingEnabled, offlineCopy == nil {
                     triedFallback = true
                     startAt = max(startAt, position)
                     transcodingReason = String(localized: "AVPlayer could not open the file")
@@ -703,10 +742,20 @@ final class PlayerModel {
             exitPictureInPicture(enterFullScreen: true)
             return
         }
+        #if os(macOS)
         NSApp.mainWindow?.toggleFullScreen(nil)
+        #endif
     }
 
     // MARK: - Picture in picture
+
+    var canUsePictureInPicture: Bool {
+        #if os(macOS)
+        true
+        #else
+        SystemPictureInPicture.isSupported
+        #endif
+    }
 
     func togglePictureInPicture() {
         if isPictureInPicture {
@@ -716,6 +765,7 @@ final class PlayerModel {
         }
     }
 
+    #if os(macOS)
     /// Moves the video into a floating window and hands the main window back for browsing.
     ///
     /// - Parameter automatic: Entered on switching to another app. The window keeps its full screen then,
@@ -763,6 +813,58 @@ final class PlayerModel {
         }
         userActivity()
     }
+    #else
+    /// Hands the video to the system's picture in picture, so the app is free for browsing.
+    func enterPictureInPicture(automatic: Bool = false) {
+        guard !isPictureInPicture, !closed else {
+            return
+        }
+        if case .failed = phase {
+            return
+        }
+        pictureInPicture?.start()
+    }
+
+    /// Brings the video back into the full player.
+    func exitPictureInPicture(enterFullScreen: Bool = false) {
+        guard isPictureInPicture else {
+            return
+        }
+        pictureInPicture?.stop()
+    }
+
+    private func setUpPictureInPicture() {
+        let pip = SystemPictureInPicture(playerLayer: sharedPlayerView.playerLayer)
+        pip.setStartsAutomatically(app.settings.autoPictureInPicture)
+        pip.onStart = { [weak self] automatic in
+            guard let self else {
+                return
+            }
+            isPictureInPicture = true
+            isAutomaticPictureInPicture = automatic
+            isInteractingWithControls = false
+            hideControlsTask?.cancel()
+        }
+        pip.onRestore = { [weak self] in
+            guard let self else {
+                return
+            }
+            isPictureInPicture = false
+            isAutomaticPictureInPicture = false
+            userActivity()
+        }
+        pip.onDismiss = { [weak self] in
+            guard let self else {
+                return
+            }
+            // Closing the floating video ends playback, like closing the full player.
+            isPictureInPicture = false
+            isAutomaticPictureInPicture = false
+            close()
+        }
+        pictureInPicture = pip
+    }
+    #endif
 
     /// Replaces the current item without dismissing the player.
     private func switchTo(_ next: BaseItem, queue: [BaseItem]) {
@@ -1093,6 +1195,14 @@ final class PlayerModel {
 
     // MARK: - Controls visibility
 
+    /// Hides the controls right away, e.g. on tapping the video while they show.
+    func hideControls() {
+        hideControlsTask?.cancel()
+        if !isPaused, phase == .playing {
+            controlsVisible = false
+        }
+    }
+
     func userActivity() {
         controlsVisible = true
         hideControlsTask?.cancel()
@@ -1103,16 +1213,31 @@ final class PlayerModel {
             }
             if !self.isPaused, self.phase == .playing, !self.isInteractingWithControls {
                 self.controlsVisible = false
+                #if os(macOS)
                 // While browsing next to the floating window, the cursor must stay visible.
                 if !self.isPictureInPicture {
                     NSCursor.setHiddenUntilMouseMoves(true)
                 }
+                #endif
             }
         }
     }
 
     // MARK: - Keyboard
 
+    /// A key press the player reacts to, independent of how the platform reports it.
+    enum Key {
+        case space
+        case left
+        case right
+        case up
+        case down
+        case escape
+        case returnKey
+        case character(String)
+    }
+
+    #if os(macOS)
     private func installKeyMonitor() {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             let key = KeyPress(code: event.keyCode, characters: event.charactersIgnoringModifiers, modifiers: event.modifierFlags, window: event.window)
@@ -1145,20 +1270,40 @@ final class PlayerModel {
                 return true
             }
         }
-        let shift = key.modifiers.contains(.shift)
-        switch key.code {
-        case 49: togglePause()
-        case 123: skip(by: shift ? -60 : -10)
-        case 124: skip(by: shift ? 60 : 10)
-        case 126: adjustVolume(by: 5)
-        case 125: adjustVolume(by: -5)
-        case 53:
+        let mapped: Key? = switch key.code {
+        case 49: .space
+        case 123: .left
+        case 124: .right
+        case 126: .up
+        case 125: .down
+        case 53: .escape
+        case 36: .returnKey
+        default: key.characters.map { .character($0) }
+        }
+        guard let mapped else {
+            return false
+        }
+        return handleKey(mapped, shift: key.modifiers.contains(.shift))
+    }
+    #endif
+
+    /// Runs the player's keyboard shortcut for `key`.
+    ///
+    /// - Returns: Whether the key was a shortcut.
+    func handleKey(_ key: Key, shift: Bool) -> Bool {
+        switch key {
+        case .space: togglePause()
+        case .left: skip(by: shift ? -60 : -10)
+        case .right: skip(by: shift ? 60 : 10)
+        case .up: adjustVolume(by: 5)
+        case .down: adjustVolume(by: -5)
+        case .escape:
             if isFullScreen {
                 toggleFullScreen()
             } else {
                 close()
             }
-        case 36:
+        case .returnKey:
             if activeSegment != nil {
                 skipActiveSegment()
             } else if upNext != nil {
@@ -1166,8 +1311,8 @@ final class PlayerModel {
             } else {
                 return false
             }
-        default:
-            switch key.characters?.lowercased() {
+        case let .character(characters):
+            switch characters.lowercased() {
             case "k": togglePause()
             case "j": skip(by: -10)
             case "l": skip(by: 10)
@@ -1205,6 +1350,7 @@ final class PlayerModel {
 
     // MARK: - System integration
 
+    #if os(macOS)
     private func observeWindow() {
         let center = NotificationCenter.default
         isFullScreen = NSApp.mainWindow?.styleMask.contains(.fullScreen) ?? false
@@ -1248,12 +1394,45 @@ final class PlayerModel {
         }
         exitPictureInPicture()
     }
+    #else
+    private func observeWindow() {
+        let center = NotificationCenter.default
+        windowObservers = [
+            center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.applicationDidEnterBackground() }
+            },
+            center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.applicationDidBecomeActive() }
+            },
+        ]
+    }
+
+    /// Saves the resume point, since iOS may end the app while it's in the background.
+    private func applicationDidEnterBackground() {
+        guard hasReportedStart, !closed else {
+            return
+        }
+        recordOfflineProgress()
+        send(.progress, progressReport())
+    }
+
+    /// Returns to the full player, unless picture in picture was entered by hand.
+    private func applicationDidBecomeActive() {
+        guard isAutomaticPictureInPicture else {
+            return
+        }
+        exitPictureInPicture()
+    }
+    #endif
 
     private func updateActivity() {
         if isPaused {
             endActivity()
         } else if activity == nil {
             activity = ProcessInfo.processInfo.beginActivity(options: [.idleDisplaySleepDisabled, .userInitiated], reason: "Playing video")
+            #if os(iOS)
+            UIApplication.shared.isIdleTimerDisabled = true
+            #endif
         }
     }
 
@@ -1262,6 +1441,9 @@ final class PlayerModel {
             ProcessInfo.processInfo.endActivity(activity)
         }
         activity = nil
+        #if os(iOS)
+        UIApplication.shared.isIdleTimerDisabled = false
+        #endif
     }
 
     private func configureRemoteCommands() {

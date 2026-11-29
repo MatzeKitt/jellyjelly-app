@@ -61,6 +61,9 @@ struct ItemDetailView: View {
         }
         .scrollIndicators(.never)
         .ignoresSafeArea(edges: .top)
+        .pullToRefresh {
+            await load()
+        }
         .task(id: app.refreshGeneration) {
             await load()
         }
@@ -116,7 +119,7 @@ struct ItemDetailView: View {
 
             MediaBadges(item: item)
 
-            HStack(spacing: 12) {
+            ActionRows {
                 Button {
                     app.play(item, queue: queueAfterItem, mode: item.hasResumePosition ? .resume : .beginning)
                 } label: {
@@ -132,7 +135,7 @@ struct ItemDetailView: View {
                     }
                     .buttonStyle(AccentButtonStyle(prominent: false))
                 }
-
+            } secondary: {
                 Button {
                     app.togglePlayed(item)
                 } label: {

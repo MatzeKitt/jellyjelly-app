@@ -1,16 +1,23 @@
 #if DEBUG
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import SwiftUI
 
 /// Debug-only remote control for automated UI checks.
 ///
-/// Post a distributed notification named `media.kitt.JellyJelly.debug` whose object is a
-/// command string, e.g. `snapshot /tmp/shot.png`, `section subscriptions`, `open <itemId>`,
+/// On the Mac, post a distributed notification named `media.kitt.JellyJelly.debug` whose object is a
+/// command string. In the iOS Simulator, write the commands, one per line, to `tmp/debug-command.txt` in the
+/// app's data container and post the Darwin notification of the same name:
+/// `xcrun simctl spawn booted notifyutil -p media.kitt.JellyJelly.debug`. Commands are e.g. `snapshot /tmp/shot.png`, `section subscriptions`, `open <itemId>`,
 /// `play <itemId>`, `player pause|resume|stats|next|close|pip|seek <seconds>`, `download <itemId>`,
 /// `remove-download <itemId>`, `music play|shuffle|next|<itemId>…`, `book open|play|start-over|chapter|skip|seek|rate|sleep|finished…`,
-/// `audiobooks <libraryId> /tmp/books.json`, `state /tmp/state.json`.
+/// `audiobooks <libraryId> /tmp/books.json`, `items <parentId> <type> /tmp/items.txt`, `state /tmp/state.json`.
 @MainActor
 enum DebugHooks {
+    #if os(macOS)
     static func install() {
         DistributedNotificationCenter.default().addObserver(forName: Notification.Name("media.kitt.JellyJelly.debug"), object: nil, queue: .main) { note in
             let command = note.object as? String ?? ""
@@ -19,6 +26,31 @@ enum DebugHooks {
             }
         }
     }
+    #else
+    private static var commandFile: URL { FileManager.default.temporaryDirectory.appending(path: "debug-command.txt") }
+
+    static func install() {
+        CFNotificationCenterAddObserver(
+            CFNotificationCenterGetDarwinNotifyCenter(), nil,
+            { _, _, _, _, _ in
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        DebugHooks.runCommandFile()
+                    }
+                }
+            },
+            "media.kitt.JellyJelly.debug" as CFString, nil, .deliverImmediately
+        )
+    }
+
+    private static func runCommandFile() {
+        guard let text = try? String(contentsOf: commandFile, encoding: .utf8) else {
+            return
+        }
+        try? FileManager.default.removeItem(at: commandFile)
+        text.split(whereSeparator: \.isNewline).forEach { run(String($0)) }
+    }
+    #endif
 
     private static func run(_ command: String) {
         let parts = command.split(separator: " ", maxSplits: 1).map(String.init)
@@ -28,8 +60,13 @@ enum DebugHooks {
         let argument = parts.count > 1 ? parts[1] : ""
         let app = AppModel.shared
         switch verb {
+        #if os(macOS)
         case "snapshot":
             snapshot(to: argument)
+        #else
+        case "pull-to-refresh":
+            pullToRefresh()
+        #endif
         case "section":
             switch argument {
             case "home": app.section = .home
@@ -38,6 +75,7 @@ enum DebugHooks {
             case "favorites": app.section = .favorites
             case "downloads": app.section = .downloads
             case "settings": app.section = .settings
+            case "browse": app.section = .browse
             default:
                 if argument.hasPrefix("library:") {
                     app.section = .library(String(argument.dropFirst(8)))
@@ -116,8 +154,44 @@ enum DebugHooks {
             }
         case "state":
             writeState(to: argument)
+        case "export-session":
+            // Copies the sign-in to another simulator, which has its own keychain.
+            let defaults = UserDefaults.standard
+            if let server = defaults.string(forKey: "serverURL"), let userId = defaults.string(forKey: "userId"),
+               let token = Keychain.get("token:\(userId)") {
+                try? [server, userId, defaults.string(forKey: "userName") ?? "", token].joined(separator: "\n")
+                    .write(toFile: argument, atomically: true, encoding: .utf8)
+            }
+        case "import-session":
+            if let lines = try? String(contentsOfFile: argument, encoding: .utf8).components(separatedBy: "\n"), lines.count == 4 {
+                let defaults = UserDefaults.standard
+                defaults.set(lines[0], forKey: "serverURL")
+                defaults.set(lines[1], forKey: "userId")
+                defaults.set(lines[2], forKey: "userName")
+                Keychain.set(lines[3], for: "token:\(lines[1])")
+                try? FileManager.default.removeItem(atPath: argument)
+                Task { await app.restoreSession() }
+            }
+        case "items":
+            // `items <parentId> <type> <path>`: the first 30 items of that type, as `id: name` lines.
+            let parts = argument.split(separator: " ").map(String.init)
+            if parts.count == 3 {
+                Task {
+                    var query = ItemQuery()
+                    query.parentId = parts[0]
+                    query.includeItemTypes = [parts[1]]
+                    query.limit = 30
+                    let items = (try? await app.client?.items(query))?.items ?? []
+                    try? items.map { "\($0.id): \($0.displayName)" }.joined(separator: "\n")
+                        .write(toFile: parts[2], atomically: true, encoding: .utf8)
+                }
+            }
         case "quit":
+            #if os(macOS)
             NSApp.terminate(nil)
+            #else
+            exit(0)
+            #endif
         default:
             break
         }
@@ -236,6 +310,7 @@ enum DebugHooks {
         }
     }
 
+    #if os(macOS)
     private static func snapshot(to path: String) {
         guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }),
               let view = window.contentView,
@@ -262,6 +337,12 @@ enum DebugHooks {
         }
         try? data.write(to: URL(fileURLWithPath: path))
     }
+    #else
+    /// Starts the pull-to-refresh of every page, as if each had been pulled down, to check where the spinner shows.
+    private static func pullToRefresh() {
+        NotificationCenter.default.post(name: .debugPullToRefresh, object: nil)
+    }
+    #endif
 
     private static func writeState(to path: String) {
         let app = AppModel.shared
@@ -269,9 +350,9 @@ enum DebugHooks {
             "phase": "\(app.phase)",
             "section": "\(app.section)",
             "path": app.path.count,
-            "libraries": app.libraries.map(\.displayName),
+            "libraries": app.libraries.map { "\($0.id): \($0.displayName)" },
             "channels": app.channels.map(\.displayName),
-            "musicLibraries": app.musicLibraries.map(\.displayName),
+            "musicLibraries": app.musicLibraries.map { "\($0.id): \($0.displayName)" },
             "audiobookLibraries": app.audiobookLibraries.map { "\($0.id): \($0.displayName)" },
             "playlists": app.musicPlaylists.map { "\($0.id): \($0.displayName)" },
             "resumePrompt": app.resumePrompt?.item.id as Any,
@@ -298,6 +379,7 @@ enum DebugHooks {
                 "duration": player.duration,
                 "paused": player.isPaused,
                 "pictureInPicture": player.isPictureInPicture,
+                "pictureInPictureSupported": player.canUsePictureInPicture,
                 "buffering": player.isBuffering,
                 "bufferedAhead": player.bufferedAhead,
                 "subtitleText": player.subtitleText as Any,

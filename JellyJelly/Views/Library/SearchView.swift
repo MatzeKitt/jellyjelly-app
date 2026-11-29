@@ -96,6 +96,9 @@ struct SearchView: View {
         }
         .scrollIndicators(.never)
         .ignoresSafeArea(edges: .top)
+        .pullToRefresh {
+            await search()
+        }
         .onAppear { focused = true }
         .task(id: query) {
             await search()
@@ -185,7 +188,7 @@ struct FavoritesView: View {
                 AudiobookResults(items: items)
                 if loaded && items.isEmpty {
                     EmptyStateView(systemImage: "heart", title: String(localized: "No favorites yet"),
-                                   message: String(localized: "Right-click any video, channel, movie, or show and choose “Add to Favorites”."))
+                                   message: platformText(mac: String(localized: "Right-click any video, channel, movie, or show and choose “Add to Favorites”."), touch: String(localized: "Touch and hold any video, channel, movie, or show and choose “Add to Favorites”.")))
                         .frame(height: 400)
                 }
             }
@@ -193,24 +196,11 @@ struct FavoritesView: View {
         }
         .scrollIndicators(.never)
         .ignoresSafeArea(edges: .top)
+        .pullToRefresh {
+            await load()
+        }
         .task(id: app.refreshGeneration) {
-            guard let client = app.client else {
-                return
-            }
-            var query = ItemQuery()
-            query.isFavorite = true
-            query.includeItemTypes = [ItemType.movie, ItemType.series, ItemType.episode, ItemType.video]
-            if app.hasMusic {
-                    query.includeItemTypes += [ItemType.musicArtist, ItemType.musicAlbum, ItemType.audio, ItemType.playlist]
-            }
-            if app.hasAudiobooks {
-                query.includeItemTypes.append(ItemType.audioBook)
-                query.fields.append("ParentId")
-            }
-            query.sortBy = ["SortName"]
-            query.limit = 500
-            items = (try? await client.items(query).items) ?? []
-            loaded = true
+            await load()
         }
         .onChange(of: app.lastChange) { _, change in
             items.apply(change)
@@ -218,6 +208,26 @@ struct FavoritesView: View {
                 items.removeAll { $0.id == change.itemId }
             }
         }
+    }
+
+    private func load() async {
+        guard let client = app.client else {
+            return
+        }
+        var query = ItemQuery()
+        query.isFavorite = true
+        query.includeItemTypes = [ItemType.movie, ItemType.series, ItemType.episode, ItemType.video]
+        if app.hasMusic {
+            query.includeItemTypes += [ItemType.musicArtist, ItemType.musicAlbum, ItemType.audio, ItemType.playlist]
+        }
+        if app.hasAudiobooks {
+            query.includeItemTypes.append(ItemType.audioBook)
+            query.fields.append("ParentId")
+        }
+        query.sortBy = ["SortName"]
+        query.limit = 500
+        items = (try? await client.items(query).items) ?? []
+        loaded = true
     }
 }
 

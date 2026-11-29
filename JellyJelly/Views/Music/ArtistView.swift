@@ -40,7 +40,7 @@ struct ArtistView: View {
                         Label("Instant Mix", systemImage: "dot.radiowaves.left.and.right")
                     }
                     .buttonStyle(AccentButtonStyle(prominent: false))
-
+                } secondaryActions: {
                     Button {
                         app.toggleFavorite(artist)
                     } label: {
@@ -79,9 +79,9 @@ struct ArtistView: View {
                     VStack(alignment: .leading, spacing: 16) {
                         SectionHeader(title: String(localized: "Albums"), subtitle: "\(albums.count)")
                             .padding(.horizontal, Metrics.pagePadding)
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 170, maximum: 200), spacing: 22, alignment: .top)], alignment: .leading, spacing: 26) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: Metrics.compact(170, phone: 145), maximum: 200), spacing: Metrics.compact(22, phone: 12), alignment: .top)], alignment: .leading, spacing: 26) {
                             ForEach(albums) { album in
-                                MusicCard(item: album, subtitle: album.productionYear.map(String.init) ?? "")
+                                MusicCard(item: album, width: Metrics.compact(170, phone: 145), subtitle: album.productionYear.map(String.init) ?? "")
                             }
                         }
                         .padding(.horizontal, Metrics.pagePadding)
@@ -100,6 +100,9 @@ struct ArtistView: View {
         }
         .scrollIndicators(.never)
         .ignoresSafeArea(edges: .top)
+        .pullToRefresh {
+            await load()
+        }
         .task(id: app.refreshGeneration) {
             await load()
         }

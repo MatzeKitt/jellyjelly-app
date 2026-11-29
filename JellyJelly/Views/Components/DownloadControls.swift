@@ -10,6 +10,11 @@ struct DownloadButton: View {
 
     var body: some View {
         let status = app.downloads.status(of: item.id)
+        let progress = app.downloads.progress(of: item.id)
+        button(status, progress: progress)
+    }
+
+    private func button(_ status: DownloadStatus?, progress: DownloadProgress?) -> some View {
         Button {
             switch status {
             case nil:
@@ -28,15 +33,14 @@ struct DownloadButton: View {
             case .queued:
                 Image(systemName: "clock")
             case .downloading:
-                DownloadProgressRing(itemId: item.id)
-                    .frame(width: size * 0.42, height: size * 0.42)
+                DownloadingLabel(fraction: progress?.fraction ?? 0, bytesPerSecond: progress?.bytesPerSecond ?? 0, buttonSize: size)
             case .failed:
                 Image(systemName: "arrow.clockwise.circle")
             case .completed:
                 Image(systemName: "arrow.down.circle.fill")
             }
         }
-        .buttonStyle(CircleIconButtonStyle(size: size, active: status == .completed))
+        .buttonStyle(CircleIconButtonStyle(size: size, active: status == .completed, expands: true))
         .help(help(for: status))
         .confirmationDialog("Remove the download of “\(item.displayName)”?", isPresented: $confirmingRemoval) {
             Button("Remove Download", role: .destructive) {
@@ -129,6 +133,50 @@ struct DownloadProgressRing: View {
 
     var body: some View {
         ProgressRing(progress: app.downloads.progress(of: itemId)?.fraction ?? 0, lineWidth: lineWidth)
+    }
+}
+
+/// The progress on an item page's download button: a ring with the percentage inside.
+struct DownloadPercentRing: View {
+    var fraction: Double
+    var size: CGFloat = 32
+
+    var body: some View {
+        ZStack {
+            ProgressRing(progress: fraction, lineWidth: 2.5)
+            Text(min(fraction, 0.99).formatted(.percent.precision(.fractionLength(0)).rounded(rule: .down)))
+                .font(.system(size: size * 0.29, weight: .bold).monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .padding(.horizontal, 4)
+        }
+        .frame(width: size, height: size)
+    }
+}
+
+/// What an item page's download button shows while downloading: the percentage ring, and once it's
+/// known, the speed beside it, which widens the button into a capsule.
+struct DownloadingLabel: View {
+    var fraction: Double
+    var bytesPerSecond: Double
+    var buttonSize: CGFloat = 42
+
+    var body: some View {
+        let ring = buttonSize * 0.76
+        HStack(spacing: 6) {
+            DownloadPercentRing(fraction: fraction, size: ring)
+            if bytesPerSecond > 0 {
+                Text(Format.speed(bytesPerSecond))
+                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.8))
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.trailing, 8)
+            }
+        }
+        // Keeps the ring where it sits in the plain circle.
+        .padding(.leading, bytesPerSecond > 0 ? (buttonSize - ring) / 2 : 0)
+        .animation(.easeOut(duration: 0.2), value: bytesPerSecond > 0)
     }
 }
 

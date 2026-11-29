@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import SwiftUI
 
@@ -527,15 +528,4 @@ private final class ResizeHandlesView: NSView {
     }
 }
 
-extension MediaSegment {
-    var skipTitle: String {
-        switch type {
-        case "Intro": String(localized: "Skip Intro")
-        case "Outro": String(localized: "Skip Credits")
-        case "Recap": String(localized: "Skip Recap")
-        case "Preview": String(localized: "Skip Preview")
-        case "Commercial": String(localized: "Skip Sponsor")
-        default: String(localized: "Skip")
-        }
-    }
-}
+#endif

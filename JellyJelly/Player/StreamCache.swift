@@ -175,7 +175,11 @@ final class StreamCache: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         await withCheckedContinuation { continuation in
             queue.async { [self] in
                 let parameters = NWParameters.tcp
+                #if os(macOS)
                 parameters.acceptLocalOnly = true
+                #endif
+                // Bound to the loopback interface, nothing from outside the device can connect anyway. iOS resets every
+                // connection to a listener that also only accepts local ones, at least in the Simulator.
                 parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
                 guard !closed, let listener = try? NWListener(using: parameters) else {
                     continuation.resume(returning: nil)

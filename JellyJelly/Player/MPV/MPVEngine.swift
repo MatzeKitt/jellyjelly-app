@@ -481,13 +481,3 @@ private final class WeakEngineBox {
         self.engine = engine
     }
 }
-
-func channelDescription(_ channels: Int) -> String {
-    switch channels {
-    case 1: String(localized: "Mono")
-    case 2: String(localized: "Stereo")
-    case 6: "5.1"
-    case 8: "7.1"
-    default: String(localized: "\(channels) ch", comment: "Number of audio channels")
-    }
-}

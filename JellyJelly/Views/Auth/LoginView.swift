@@ -57,11 +57,12 @@ struct LoginView: View {
                     }
                 }
                 .padding(28)
-                .frame(width: 420)
+                .frame(maxWidth: 420)
                 .background(.ultraThinMaterial.opacity(0.6), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .background(palette.surface.opacity(0.6), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(.white.opacity(0.08)))
                 .shadow(color: .black.opacity(0.4), radius: 30, y: 16)
+                .padding(.horizontal, 20)
             }
             .animation(.spring(response: 0.35), value: step)
         }
@@ -75,20 +76,24 @@ struct LoginView: View {
     }
 
     private var backdrop: some View {
-        ZStack {
-            palette.backgroundGradient
-            Circle()
-                .fill(palette.accent.opacity(0.22))
-                .frame(width: 700)
-                .blur(radius: 140)
-                .offset(x: -320, y: -260)
-            Circle()
-                .fill(palette.accentDeep.opacity(0.18))
-                .frame(width: 600)
-                .blur(radius: 140)
-                .offset(x: 380, y: 300)
-        }
-        .ignoresSafeArea()
+        // The glows sit in an overlay, so their size doesn't widen the page beyond a small screen.
+        palette.backgroundGradient
+            .overlay {
+                ZStack {
+                    Circle()
+                        .fill(palette.accent.opacity(0.22))
+                        .frame(width: 700, height: 700)
+                        .blur(radius: 140)
+                        .offset(x: -320, y: -260)
+                    Circle()
+                        .fill(palette.accentDeep.opacity(0.18))
+                        .frame(width: 600, height: 600)
+                        .blur(radius: 140)
+                        .offset(x: 380, y: 300)
+                }
+            }
+            .clipped()
+            .ignoresSafeArea()
     }
 
     // MARK: - Server
@@ -270,7 +275,7 @@ private struct LoginField: View {
     var placeholder: String
     @Binding var text: String
     var secure = false
-    var contentType: NSTextContentType?
+    var contentType: PlatformTextContentType?
 
     @Environment(\.palette) private var palette
 
@@ -289,6 +294,10 @@ private struct LoginField: View {
             }
             .textFieldStyle(.plain)
             .textContentType(contentType)
+            #if os(iOS)
+            .textInputAutocapitalization(.never)
+            .keyboardType(contentType == .URL ? .URL : .default)
+            #endif
             .font(.system(size: 15))
         }
         .padding(.horizontal, 14)

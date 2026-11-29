@@ -59,6 +59,9 @@ struct LibraryView: View {
     @State private var selectedGenres: Set<String> = []
     @State private var filterText = ""
     @State private var letters: [String] = []
+    /// For keeping the letter index below the header.
+    @State private var headerHeight: CGFloat = 0
+    @State private var scrollOffset: CGFloat = 0
 
     private var isYouTube: Bool { app.isYouTubeLibrary(library.id) }
     private var isFolderView: Bool {
@@ -98,6 +101,7 @@ struct LibraryView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 24) {
                     header
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
                     if !loaded {
                         LoadingView().frame(height: 300)
                     } else if items.isEmpty {
@@ -113,6 +117,9 @@ struct LibraryView: View {
                 .padding(.bottom, 60)
             }
             .scrollIndicators(.never)
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, offset in
+                scrollOffset = offset
+            }
             .ignoresSafeArea(edges: .top)
             .overlay(alignment: .trailing) {
                 if letters.count > 3 {
@@ -124,6 +131,10 @@ struct LibraryView: View {
                         }
                     }
                     .padding(.trailing, 8)
+                    // Centered in the space below the header, so it doesn't cover the filters, and following
+                    // the header up as it scrolls away.
+                    .frame(maxHeight: .infinity)
+                    .padding(.top, max(0, headerHeight - scrollOffset))
                 }
             }
         }
@@ -132,6 +143,9 @@ struct LibraryView: View {
                 sort = .latestUpload
                 descending = true
             }
+        }
+        .pullToRefresh {
+            await load(reset: true)
         }
         .task(id: reloadKey) {
             await load(reset: true)
@@ -157,96 +171,116 @@ struct LibraryView: View {
             PageTitle(title: library.displayName, subtitle: total > 0
                 ? (isYouTube ? String(localized: "\(total) channels") : String(localized: "\(total) items"))
                 : nil)
-            HStack(spacing: 10) {
-                Menu {
-                    Picker("Sort By", selection: $sort) {
-                        ForEach(LibrarySort.allCases.filter { isYouTube || $0 != .latestUpload }) { option in
-                            Text(option.title).tag(option)
+            Group {
+                if Metrics.isPhone {
+                    // The chips scroll sideways on a line of their own, with the filter field on the next one.
+                    VStack(alignment: .leading, spacing: 12) {
+                        ScrollView(.horizontal) {
+                            HStack(spacing: 10) {
+                                chips
+                            }
+                            .padding(.horizontal, Metrics.pagePadding)
                         }
+                        .scrollIndicators(.never)
+                        .scrollClipDisabled()
+                        .padding(.horizontal, -Metrics.pagePadding)
+                        filterField(width: nil)
                     }
-                    .pickerStyle(.inline)
-                    Divider()
-                    Picker("Order", selection: $descending) {
-                        Text("Ascending").tag(false)
-                        Text("Descending").tag(true)
+                } else {
+                    HStack(spacing: 10) {
+                        chips
+                        Spacer()
+                        filterField(width: 160)
                     }
-                    .pickerStyle(.inline)
-                } label: {
-                    FilterChip(title: sort.title, systemImage: "arrow.up.arrow.down", active: false)
                 }
-                .menuStyle(.button)
-                .buttonStyle(.plain)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .onChange(of: sort) { _, value in
-                    descending = value.defaultDescending
-                }
-
-                Button {
-                    unwatchedOnly.toggle()
-                } label: {
-                    FilterChip(title: String(localized: "Unwatched"), systemImage: "eye.slash", active: unwatchedOnly)
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    favoritesOnly.toggle()
-                } label: {
-                    FilterChip(title: String(localized: "Favorites"), systemImage: "heart", active: favoritesOnly)
-                }
-                .buttonStyle(.plain)
-
-                if !genres.isEmpty {
-                    Menu {
-                        ForEach(genres, id: \.self) { genre in
-                            Toggle(genre, isOn: Binding(
-                                get: { selectedGenres.contains(genre) },
-                                set: { on in
-                                    if on {
-                                        selectedGenres.insert(genre)
-                                    } else {
-                                        selectedGenres.remove(genre)
-                                    }
-                                }
-                            ))
-                        }
-                        if !selectedGenres.isEmpty {
-                            Divider()
-                            Button("Clear Genres") { selectedGenres = [] }
-                        }
-                    } label: {
-                        FilterChip(title: selectedGenres.isEmpty ? String(localized: "Genres") : String(localized: "\(selectedGenres.count) Genres"), systemImage: "theatermasks", active: !selectedGenres.isEmpty)
-                    }
-                    .menuStyle(.button)
-                    .buttonStyle(.plain)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                }
-
-                if !isFolderView {
-                    Button {
-                        Task { await playRandom() }
-                    } label: {
-                        FilterChip(title: String(localized: "Shuffle"), systemImage: "shuffle", active: false)
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                Spacer()
-
-                HStack(spacing: 6) {
-                    Image(systemName: "line.3.horizontal.decrease")
-                        .foregroundStyle(palette.tertiaryText)
-                    TextField("Filter", text: $filterText)
-                        .textFieldStyle(.plain)
-                        .frame(width: 160)
-                }
-                .padding(.horizontal, 12)
-                .frame(height: 32)
-                .background(.white.opacity(0.08), in: Capsule())
             }
             .padding(.horizontal, Metrics.pagePadding)
         }
+    }
+
+    @ViewBuilder
+    private var chips: some View {
+        Menu {
+            Picker("Sort By", selection: $sort) {
+                ForEach(LibrarySort.allCases.filter { isYouTube || $0 != .latestUpload }) { option in
+                    Text(option.title).tag(option)
+                }
+            }
+            .pickerStyle(.inline)
+            Divider()
+            Picker("Order", selection: $descending) {
+                Text("Ascending").tag(false)
+                Text("Descending").tag(true)
+            }
+            .pickerStyle(.inline)
+        } label: {
+            FilterChip(title: sort.title, systemImage: "arrow.up.arrow.down", active: false)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .onChange(of: sort) { _, value in
+            descending = value.defaultDescending
+        }
+
+        Button {
+            unwatchedOnly.toggle()
+        } label: {
+            FilterChip(title: String(localized: "Unwatched"), systemImage: "eye.slash", active: unwatchedOnly)
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+
+        Button {
+            favoritesOnly.toggle()
+        } label: {
+            FilterChip(title: String(localized: "Favorites"), systemImage: "heart", active: favoritesOnly)
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+
+        if !genres.isEmpty {
+            Menu {
+                ForEach(genres, id: \.self) { genre in
+                    Toggle(genre, isOn: Binding(
+                        get: { selectedGenres.contains(genre) },
+                        set: { on in
+                            if on {
+                                selectedGenres.insert(genre)
+                            } else {
+                                selectedGenres.remove(genre)
+                            }
+                        }
+                    ))
+                }
+                if !selectedGenres.isEmpty {
+                    Divider()
+                    Button("Clear Genres") { selectedGenres = [] }
+                }
+            } label: {
+                FilterChip(title: selectedGenres.isEmpty ? String(localized: "Genres") : String(localized: "\(selectedGenres.count) Genres"), systemImage: "theatermasks", active: !selectedGenres.isEmpty)
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+        }
+    }
+
+    /// A fixed width beside the chips, or the whole line when it has one of its own.
+    private func filterField(width: CGFloat?) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "line.3.horizontal.decrease")
+                .foregroundStyle(palette.tertiaryText)
+            TextField("Filter", text: $filterText)
+                .textFieldStyle(.plain)
+                .frame(width: width)
+                .frame(maxWidth: width == nil ? .infinity : nil)
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 32)
+        .background(.white.opacity(0.08), in: Capsule())
     }
 
     // MARK: - Grid
@@ -254,18 +288,18 @@ struct LibraryView: View {
     @ViewBuilder
     private var grid: some View {
         if isYouTube {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 180), spacing: 20)], spacing: 28) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: Metrics.compact(150, phone: 100), maximum: 180), spacing: Metrics.compact(20, phone: 12))], spacing: 28) {
                 ForEach(items) { channel in
-                    ChannelTile(channel: channel, size: 128) { app.open(channel) }
+                    ChannelTile(channel: channel, size: Metrics.compact(128, phone: 88)) { app.open(channel) }
                         .id(channel.id)
                         .onAppear { loadMoreIfNeeded(channel) }
                 }
             }
             .padding(.horizontal, Metrics.pagePadding)
         } else if isFolderView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 280, maximum: 360), spacing: 22, alignment: .top)], alignment: .leading, spacing: 26) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: Metrics.compact(280, phone: 300), maximum: 360), spacing: 22, alignment: .top)], alignment: .leading, spacing: 26) {
                 ForEach(items) { item in
-                    LandscapeCard(item: item, width: 300) {
+                    LandscapeCard(item: item, width: Metrics.compact(300, phone: 330)) {
                         if item.isPlayable {
                             app.play(item)
                         } else {
@@ -278,9 +312,9 @@ struct LibraryView: View {
             }
             .padding(.horizontal, Metrics.pagePadding)
         } else {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 170, maximum: 200), spacing: 22, alignment: .top)], alignment: .leading, spacing: 26) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: Metrics.compact(170, phone: 145), maximum: 200), spacing: Metrics.compact(22, phone: 12), alignment: .top)], alignment: .leading, spacing: 26) {
                 ForEach(items) { item in
-                    PosterCard(item: item, width: 170) { app.open(item) }
+                    PosterCard(item: item, width: Metrics.compact(170, phone: 145)) { app.open(item) }
                         .id(item.id)
                         .onAppear { loadMoreIfNeeded(item) }
                 }
@@ -348,22 +382,6 @@ struct LibraryView: View {
             return
         }
         Task { await load(reset: false) }
-    }
-
-    private func playRandom() async {
-        guard let client = app.client else {
-            return
-        }
-        var query = ItemQuery()
-        query.parentId = library.id
-        query.includeItemTypes = isYouTube || library.collectionType == "tvshows" ? [ItemType.episode] : [ItemType.movie, ItemType.video]
-        query.sortBy = ["Random"]
-        query.isPlayed = false
-        query.limit = 50
-        query.enableTotalRecordCount = false
-        if let items = try? await client.items(query).items, let first = items.first {
-            app.play(first, queue: Array(items.dropFirst()))
-        }
     }
 }
 

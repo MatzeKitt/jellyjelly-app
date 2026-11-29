@@ -1,5 +1,9 @@
 import AVFoundation
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import MediaPlayer
 import Observation
 
@@ -165,7 +169,13 @@ final class MusicPlayer {
     @ObservationIgnored private var playerObservations: [NSKeyValueObservation] = []
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var endObserver: NSObjectProtocol?
+    #if os(macOS)
     @ObservationIgnored private var keyMonitor: Any?
+    #else
+    @ObservationIgnored private var audioSessionObservers: [NSObjectProtocol] = []
+    /// A phone call or another app paused playback, which resumes when it's over.
+    @ObservationIgnored private var resumesAfterInterruption = false
+    #endif
     @ObservationIgnored private var remoteTargets: [(command: MPRemoteCommand, target: Any)] = []
     @ObservationIgnored private var artwork: (itemId: String, artwork: MPMediaItemArtwork)?
     @ObservationIgnored private var tickTask: Task<Void, Never>?
@@ -182,7 +192,11 @@ final class MusicPlayer {
         rate = app.settings.audiobookRate
         player.volume = Float(volume / 100)
         observePlayer()
+        #if os(macOS)
         installKeyMonitor()
+        #else
+        observeAudioSession()
+        #endif
         tickTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(10))
@@ -297,6 +311,10 @@ final class MusicPlayer {
         }
         // Music and video don't play at the same time.
         app.player?.close()
+        #if os(iOS)
+        AudioSession.activate(for: book == nil ? .music : .spokenAudio)
+        resumesAfterInterruption = false
+        #endif
         claimSystemControls()
         isPlaying = true
         if currentItem == nil {
@@ -1334,12 +1352,17 @@ final class MusicPlayer {
             guard let image = await ImageLoader.shared.image(for: url), (book?.id ?? current?.id) == id else {
                 return
             }
+            #if os(macOS)
             let picture = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
+            #else
+            let picture = UIImage(cgImage: image)
+            #endif
             artwork = (id, MPMediaItemArtwork(boundsSize: picture.size) { _ in picture })
             updateNowPlaying()
         }
     }
 
+    #if os(macOS)
     /// Space plays and pauses, ⌘← and ⌘→ skip, ⌘↑ and ⌘↓ change the volume, while no video is open.
     /// In a book, ⌘← and ⌘→ move between chapters, and ⇧⌘← and ⇧⌘→ skip back and forward.
     /// Handled here rather than as menu shortcuts, so the keys keep working in text fields.
@@ -1370,6 +1393,48 @@ final class MusicPlayer {
         }
         return true
     }
+    #else
+    /// Pauses for phone calls and other interruptions, and when headphones are unplugged, like the Music app.
+    private func observeAudioSession() {
+        let center = NotificationCenter.default
+        audioSessionObservers = [
+            center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] notification in
+                let info = notification.userInfo
+                let type = (info?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init)
+                let options = AVAudioSession.InterruptionOptions(rawValue: info?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
+                MainActor.assumeIsolated {
+                    self?.audioSessionInterrupted(type, shouldResume: options.contains(.shouldResume))
+                }
+            },
+            center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] notification in
+                let reason = (notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt).flatMap(AVAudioSession.RouteChangeReason.init)
+                MainActor.assumeIsolated {
+                    if reason == .oldDeviceUnavailable, self?.isPlaying == true {
+                        self?.pause()
+                    }
+                }
+            },
+        ]
+    }
+
+    private func audioSessionInterrupted(_ type: AVAudioSession.InterruptionType?, shouldResume: Bool) {
+        switch type {
+        case .began:
+            guard isPlaying, app.player == nil else {
+                return
+            }
+            pause()
+            resumesAfterInterruption = true
+        case .ended:
+            if resumesAfterInterruption, shouldResume {
+                play()
+            }
+            resumesAfterInterruption = false
+        default:
+            break
+        }
+    }
+    #endif
 }
 
 enum MusicPlayerError: LocalizedError {

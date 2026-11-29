@@ -3,13 +3,18 @@ import SwiftUI
 struct Sidebar: View {
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
+    @Environment(\.topSafeArea) private var topSafeArea
 
     private var collapsed: Bool { app.settings.sidebarCollapsed }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            #if os(macOS)
             // Room for the window's traffic lights.
             Color.clear.frame(height: 40)
+            #else
+            Color.clear.frame(height: topSafeArea + 12)
+            #endif
 
             profile
                 .padding(.horizontal, collapsed ? 0 : 14)
@@ -35,7 +40,7 @@ struct Sidebar: View {
                     if !app.libraries.isEmpty || app.hasAudiobooks {
                         groupHeader("LIBRARIES")
                         ForEach(app.libraries) { library in
-                            SidebarRow(title: library.displayName, systemImage: icon(for: library), section: .library(library.id))
+                            SidebarRow(title: library.displayName, systemImage: app.systemImage(for: library), section: .library(library.id))
                         }
                         ForEach(app.audiobookLibraries) { library in
                             SidebarRow(title: library.displayName, systemImage: "books.vertical.fill", section: .audiobooks(library.id))
@@ -144,9 +149,11 @@ struct Sidebar: View {
                 .padding(.bottom, 6)
         }
     }
+}
 
-    private func icon(for library: BaseItem) -> String {
-        if app.isYouTubeLibrary(library.id) {
+extension AppModel {
+    func systemImage(for library: BaseItem) -> String {
+        if isYouTubeLibrary(library.id) {
             return "play.tv.fill"
         }
         switch library.collectionType {

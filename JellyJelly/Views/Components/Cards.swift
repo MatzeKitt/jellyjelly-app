@@ -541,16 +541,19 @@ struct AccentButtonStyle: ButtonStyle {
 struct CircleIconButtonStyle: ButtonStyle {
     var size: CGFloat = 42
     var active = false
+    /// Whether the button grows into a capsule when its label is wider than the circle, like a download with its speed.
+    var expands = false
     @Environment(\.palette) private var palette
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: size * 0.38, weight: .semibold))
             .foregroundStyle(active ? palette.accent : .white)
-            .frame(width: size, height: size)
-            .background(.white.opacity(configuration.isPressed ? 0.25 : 0.14), in: Circle())
-            .overlay(Circle().strokeBorder(.white.opacity(0.12), lineWidth: 1))
-            .contentShape(Circle())
+            .frame(minWidth: size, maxWidth: expands ? nil : size, minHeight: size, maxHeight: size)
+            .fixedSize(horizontal: expands, vertical: false)
+            .background(.white.opacity(configuration.isPressed ? 0.25 : 0.14), in: Capsule())
+            .overlay(Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 1))
+            .contentShape(Capsule())
     }
 }
 

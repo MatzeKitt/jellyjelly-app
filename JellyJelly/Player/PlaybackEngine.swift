@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 
 enum EngineKind: String {
@@ -74,7 +73,7 @@ enum EngineEvent {
 @MainActor
 protocol PlaybackEngine: AnyObject {
     var kind: EngineKind { get }
-    var videoView: NSView { get }
+    var videoView: PlatformView { get }
     var onEvent: ((EngineEvent) -> Void)? { get set }
 
     func load(_ source: PlaybackSource)
@@ -125,6 +124,10 @@ enum Format {
 
     static func bytes(_ value: Double) -> String {
         ByteCountFormatter.string(fromByteCount: Int64(value), countStyle: .binary)
+    }
+
+    static func speed(_ bytesPerSecond: Double) -> String {
+        String(localized: "\(bytes(bytesPerSecond))/s", comment: "A download speed, like “2.4 MB/s”")
     }
 
     static func bitrate(_ bitsPerSecond: Double) -> String {

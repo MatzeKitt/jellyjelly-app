@@ -43,6 +43,9 @@ struct SeriesView: View {
         }
         .scrollIndicators(.never)
         .ignoresSafeArea(edges: .top)
+        .pullToRefresh {
+            await load()
+        }
         .task(id: app.refreshGeneration) {
             await load()
         }
@@ -92,7 +95,7 @@ struct SeriesView: View {
                     .frame(maxWidth: 700, alignment: .leading)
             }
 
-            HStack(spacing: 12) {
+            ActionRows {
                 Button {
                     if let nextUp {
                         let index = episodes.firstIndex { $0.id == nextUp.id }
@@ -104,7 +107,7 @@ struct SeriesView: View {
                     Label(playTitle, systemImage: "play.fill")
                 }
                 .buttonStyle(AccentButtonStyle())
-
+            } secondary: {
                 Button {
                     app.togglePlayed(series)
                 } label: {

@@ -169,6 +169,14 @@ final class AppSettings {
     var enginePreference: PlayerEnginePreference { didSet { defaults.set(enginePreference.rawValue, forKey: "enginePreference") } }
     /// Lets the server transcode files the selected player can't decode, instead of failing to play them.
     var allowTranscoding: Bool { didSet { defaults.set(allowTranscoding, forKey: "allowTranscoding") } }
+    /// Whether the server transcodes what the player can't decode. Always on iOS, which has no mpv to fall back to.
+    var transcodingEnabled: Bool {
+        #if os(macOS)
+        allowTranscoding
+        #else
+        true
+        #endif
+    }
     var resumeBehavior: ResumeBehavior { didSet { defaults.set(resumeBehavior.rawValue, forKey: "resumeBehavior") } }
     /// How far ahead the player buffers, in seconds.
     var bufferAheadSeconds: Int { didSet { defaults.set(bufferAheadSeconds, forKey: "bufferAheadSeconds") } }

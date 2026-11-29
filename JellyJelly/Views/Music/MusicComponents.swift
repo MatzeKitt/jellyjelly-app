@@ -199,31 +199,53 @@ struct TrackRow: View {
 
     private var isCurrent: Bool { app.music.current?.id == item.id }
 
+    /// Whether the row has a column for the number, which also shows the song that's playing.
+    /// Without one, the artwork shows it.
+    private var hasLeadingColumn: Bool { number != nil || !showsArtwork }
+
+    /// Touch screens can't hover, so their rows always show the menu and leave out hidden buttons.
+    private var isTouch: Bool {
+        #if os(iOS)
+        true
+        #else
+        false
+        #endif
+    }
+
     var body: some View {
         HStack(spacing: 14) {
-            ZStack {
-                if hovering {
-                    Button(action: onPlay) {
-                        Image(systemName: "play.fill")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(palette.text)
-                            .frame(width: 28, height: 28)
-                            .contentShape(Rectangle())
+            if hasLeadingColumn {
+                ZStack {
+                    if hovering {
+                        Button(action: onPlay) {
+                            Image(systemName: "play.fill")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(palette.text)
+                                .frame(width: 28, height: 28)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    } else if isCurrent {
+                        NowPlayingIndicator(isPlaying: app.music.isPlaying)
+                    } else if let number {
+                        Text("\(number)")
+                            .font(.system(size: 13, weight: .medium).monospacedDigit())
+                            .foregroundStyle(palette.tertiaryText)
                     }
-                    .buttonStyle(.plain)
-                } else if isCurrent {
-                    NowPlayingIndicator(isPlaying: app.music.isPlaying)
-                } else if let number {
-                    Text("\(number)")
-                        .font(.system(size: 13, weight: .medium).monospacedDigit())
-                        .foregroundStyle(palette.tertiaryText)
                 }
+                .frame(width: 28)
             }
-            .frame(width: 28)
 
             if showsArtwork {
                 CoverArt(url: app.client?.coverURL(item, width: 96), cornerRadius: 5)
                     .frame(width: 40, height: 40)
+                    .overlay {
+                        if !hasLeadingColumn, isCurrent {
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .fill(.black.opacity(0.5))
+                            NowPlayingIndicator(isPlaying: app.music.isPlaying)
+                        }
+                    }
             }
 
             VStack(alignment: .leading, spacing: 2) {
@@ -251,21 +273,25 @@ struct TrackRow: View {
                 .frame(maxWidth: 260, alignment: .leading)
             }
 
-            Button {
-                app.toggleFavorite(item)
-            } label: {
-                Image(systemName: item.isFavorite ? "heart.fill" : "heart")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(item.isFavorite ? palette.accent : palette.tertiaryText)
-                    .frame(width: 24, height: 24)
-                    .contentShape(Rectangle())
+            if !isTouch || item.isFavorite {
+                Button {
+                    app.toggleFavorite(item)
+                } label: {
+                    Image(systemName: item.isFavorite ? "heart.fill" : "heart")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(item.isFavorite ? palette.accent : palette.tertiaryText)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .opacity(item.isFavorite || hovering ? 1 : 0)
+                .help(item.isFavorite ? "Remove from Favorites" : "Add to Favorites")
             }
-            .buttonStyle(.plain)
-            .opacity(item.isFavorite || hovering ? 1 : 0)
-            .help(item.isFavorite ? "Remove from Favorites" : "Add to Favorites")
 
-            SongDownloadMark(itemId: item.id)
-                .frame(width: 14)
+            if !isTouch || app.downloads.status(of: item.id) != nil {
+                SongDownloadMark(itemId: item.id)
+                    .frame(width: 14)
+            }
 
             Text(item.duration.map(Format.time) ?? "")
                 .font(.system(size: 12, weight: .medium).monospacedDigit())
@@ -289,7 +315,7 @@ struct TrackRow: View {
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()
-            .opacity(hovering ? 1 : 0)
+            .opacity(isTouch || hovering ? 1 : 0)
         }
         .padding(.horizontal, 12)
         .frame(height: showsArtwork ? 54 : 44)
@@ -353,6 +379,12 @@ struct MusicDownloadButton: View {
         let completed = statuses.filter { $0 == .completed }.count
         let pending = statuses.contains { $0 == .queued || $0 == .downloading }
         let isComplete = !songs.isEmpty && completed == songs.count
+        let transfer = pending ? app.downloads.transfer(of: songs.map(\.id)) : (fraction: 0, bytesPerSecond: 0)
+        button(completed: completed, pending: pending, isComplete: isComplete, statuses: statuses, transfer: transfer)
+    }
+
+    private func button(completed: Int, pending: Bool, isComplete: Bool, statuses: [DownloadStatus?],
+                        transfer: (fraction: Double, bytesPerSecond: Double)) -> some View {
         Button {
             if isComplete {
                 confirmingRemoval = true
@@ -365,13 +397,12 @@ struct MusicDownloadButton: View {
             }
         } label: {
             if pending {
-                ProgressRing(progress: Double(completed) / Double(max(songs.count, 1)))
-                    .frame(width: 18, height: 18)
+                DownloadingLabel(fraction: transfer.fraction, bytesPerSecond: transfer.bytesPerSecond)
             } else {
                 Image(systemName: isComplete ? "arrow.down.circle.fill" : "arrow.down.circle")
             }
         }
-        .buttonStyle(CircleIconButtonStyle(size: 42, active: isComplete))
+        .buttonStyle(CircleIconButtonStyle(size: 42, active: isComplete, expands: true))
         .disabled(songs.isEmpty)
         .help(help(completed: completed, pending: pending, isComplete: isComplete))
         .confirmationDialog("Remove the downloads of “\(container.displayName)”?", isPresented: $confirmingRemoval) {
@@ -537,7 +568,7 @@ struct AddToPlaylistMenu: View {
 
 /// The top of an album, artist, or playlist page: artwork beside the title, details, and actions,
 /// over a blurred copy of the artwork.
-struct MusicHeader<Actions: View>: View {
+struct MusicHeader<Actions: View, SecondaryActions: View>: View {
     var kind: String
     var title: String
     var artworkURL: URL?
@@ -545,49 +576,46 @@ struct MusicHeader<Actions: View>: View {
     var placeholderImage = "music.note"
     var subtitle: AnyView?
     var details: [String]
+    /// Playing, shuffling, and the like.
     @ViewBuilder var actions: () -> Actions
+    /// Favoriting, downloading, and more, on a line of their own on the iPhone.
+    @ViewBuilder var secondaryActions: () -> SecondaryActions
 
     @Environment(\.palette) private var palette
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 28) {
-            Group {
-                if round {
-                    ChannelAvatar(url: artworkURL, name: title, size: 220)
-                } else {
-                    CoverArt(url: artworkURL, cornerRadius: 14, systemImage: placeholderImage)
-                        .frame(width: 240, height: 240)
+        Group {
+            if Metrics.isPhone {
+                // Stacked, since the artwork beside the title would leave no room on the iPhone.
+                VStack(spacing: 10) {
+                    artwork(size: 200)
+                        .padding(.bottom, 8)
+                    info(alignment: .center)
+                    ActionRows(alignment: .center) {
+                        actions()
+                    } secondary: {
+                        secondaryActions()
+                    }
+                    .padding(.top, 8)
+                }
+                .frame(maxWidth: .infinity)
+            } else {
+                HStack(alignment: .bottom, spacing: 28) {
+                    artwork(size: 240)
+                    VStack(alignment: .leading, spacing: 10) {
+                        info(alignment: .leading)
+                        HStack(spacing: 12) {
+                            actions()
+                            secondaryActions()
+                        }
+                        .padding(.top, 8)
+                    }
+                    Spacer(minLength: 0)
                 }
             }
-            .shadow(color: .black.opacity(0.45), radius: 24, y: 12)
-
-            VStack(alignment: .leading, spacing: 10) {
-                Text(kind.uppercased())
-                    .font(.system(size: 11, weight: .bold))
-                    .tracking(1.2)
-                    .foregroundStyle(palette.accent)
-                Text(title)
-                    .font(.system(size: 36, weight: .heavy))
-                    .foregroundStyle(palette.text)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.6)
-                if let subtitle {
-                    subtitle
-                }
-                if !details.isEmpty {
-                    Text(details.joined(separator: "  ·  "))
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(palette.secondaryText)
-                }
-                HStack(spacing: 12) {
-                    actions()
-                }
-                .padding(.top, 8)
-            }
-            Spacer(minLength: 0)
         }
         .padding(.horizontal, Metrics.pagePadding)
-        .padding(.top, 84)
+        .pageTopPadding(84)
         .padding(.bottom, 8)
         .background(alignment: .top) {
             RemoteImage(url: artworkURL) { Color.clear }
@@ -598,6 +626,41 @@ struct MusicHeader<Actions: View>: View {
                 .mask(LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom))
                 .clipped()
                 .allowsHitTesting(false)
+        }
+    }
+
+    private func artwork(size: CGFloat) -> some View {
+        Group {
+            if round {
+                ChannelAvatar(url: artworkURL, name: title, size: size - 20)
+            } else {
+                CoverArt(url: artworkURL, cornerRadius: 14, systemImage: placeholderImage)
+                    .frame(width: size, height: size)
+            }
+        }
+        .shadow(color: .black.opacity(0.45), radius: 24, y: 12)
+    }
+
+    @ViewBuilder
+    private func info(alignment: HorizontalAlignment) -> some View {
+        Text(kind.uppercased())
+            .font(.system(size: 11, weight: .bold))
+            .tracking(1.2)
+            .foregroundStyle(palette.accent)
+        Text(title)
+            .font(.system(size: Metrics.compact(36, phone: 26), weight: .heavy))
+            .foregroundStyle(palette.text)
+            .multilineTextAlignment(alignment == .center ? .center : .leading)
+            .lineLimit(2)
+            .minimumScaleFactor(0.6)
+        if let subtitle {
+            subtitle
+        }
+        if !details.isEmpty {
+            Text(details.joined(separator: "  ·  "))
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(palette.secondaryText)
+                .multilineTextAlignment(alignment == .center ? .center : .leading)
         }
     }
 }

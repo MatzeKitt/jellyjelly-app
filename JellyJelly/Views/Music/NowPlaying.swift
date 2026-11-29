@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import MediaPlayer
+#endif
 
 // MARK: - Bar
 
@@ -28,7 +31,11 @@ struct NowPlayingBar: View {
                         TrackTitle(item: item, size: 13)
                     }
                 }
+                #if os(macOS)
                 .frame(width: 290, alignment: .leading)
+                #else
+                .frame(minWidth: 120, maxWidth: 290, alignment: .leading)
+                #endif
 
                 Spacer(minLength: 8)
 
@@ -45,6 +52,9 @@ struct NowPlayingBar: View {
                     }
                 }
                 .frame(maxWidth: 560)
+                #if os(iOS)
+                .frame(minWidth: 220)
+                #endif
 
                 Spacer(minLength: 8)
 
@@ -64,13 +74,19 @@ struct NowPlayingBar: View {
                             show(.queue)
                         }
                     }
+                    #if os(macOS)
                     MusicVolume(music: music, width: music.book == nil ? 80 : 70)
+                    #endif
                     MusicControlButton(systemImage: app.showsNowPlaying ? "chevron.down" : "chevron.up",
                                        help: app.showsNowPlaying ? "Hide Now Playing (⌘P)" : "Show Now Playing (⌘P)") {
                         app.showsNowPlaying.toggle()
                     }
                 }
+                #if os(macOS)
                 .frame(width: 290, alignment: .trailing)
+                #else
+                .fixedSize()
+                #endif
             }
             .padding(.horizontal, 20)
             .frame(height: 78)
@@ -344,6 +360,19 @@ struct MusicVolume: View {
 
     var body: some View {
         @Bindable var music = music
+        #if os(iOS)
+        // iOS has one volume for the whole device, which the volume buttons change too.
+        HStack(spacing: 8) {
+            Image(systemName: "speaker.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.55))
+            SystemVolumeSlider()
+                .frame(width: width, height: 30)
+            Image(systemName: "speaker.wave.3.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.55))
+        }
+        #else
         HStack(spacing: 6) {
             Image(systemName: music.volume == 0 ? "speaker.slash.fill" : (music.volume < 50 ? "speaker.wave.1.fill" : "speaker.wave.3.fill"))
                 .font(.system(size: 12, weight: .semibold))
@@ -355,8 +384,56 @@ struct MusicVolume: View {
                 .controlSize(.small)
         }
         .help("Volume (⌘↑ and ⌘↓)")
+        #endif
     }
 }
+
+#if os(iOS)
+/// The device volume, as in Control Center.
+struct SystemVolumeSlider: UIViewRepresentable {
+    func makeUIView(context: Context) -> CenteredVolumeView {
+        CenteredVolumeView()
+    }
+
+    func updateUIView(_ view: CenteredVolumeView, context: Context) {}
+}
+
+/// Holds the volume view with its slider in the vertical middle, since the volume view puts it at its top.
+final class CenteredVolumeView: UIView {
+    private let volumeView = MPVolumeView(frame: .zero)
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        volumeView.tintColor = .white
+        addSubview(volumeView)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        volumeView.frame = bounds
+        volumeView.layoutIfNeeded()
+        guard let slider = Self.slider(in: volumeView) else {
+            return
+        }
+        let center = slider.convert(CGPoint(x: slider.bounds.midX, y: slider.bounds.midY), to: volumeView)
+        volumeView.frame.origin.y = bounds.midY - center.y
+    }
+
+    private static func slider(in view: UIView) -> UISlider? {
+        for subview in view.subviews {
+            if let slider = subview as? UISlider ?? slider(in: subview) {
+                return slider
+            }
+        }
+        return nil
+    }
+}
+#endif
 
 private struct TimeLabel: View {
     var seconds: Double
@@ -441,6 +518,12 @@ struct MusicSeekBar: View {
 struct NowPlayingView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.topSafeArea) private var topSafeArea
+    /// On the iPhone, the queue, lyrics, or chapters take the artwork's place.
+    @State private var showsPanel = false
+    #endif
 
     var body: some View {
         @Bindable var app = app
@@ -462,7 +545,49 @@ struct NowPlayingView: View {
                 LinearGradient(colors: [.black.opacity(0.15), .black.opacity(0.55)], startPoint: .top, endPoint: .bottom)
                     .ignoresSafeArea()
 
-                HStack(alignment: .center, spacing: 48) {
+                #if os(iOS)
+                if sizeClass == .compact {
+                    compactLayout(item, music: music)
+                } else {
+                    regularLayout(item, music: music)
+                }
+                #else
+                regularLayout(item, music: music)
+                #endif
+            }
+
+            #if os(iOS)
+            if sizeClass != .compact {
+                closeButton
+            }
+            #else
+            closeButton
+            #endif
+        }
+        .onChange(of: music.current == nil) { _, empty in
+            if empty {
+                app.showsNowPlaying = false
+            }
+        }
+    }
+
+    private var closeButton: some View {
+        Button {
+            app.showsNowPlaying = false
+        } label: {
+            Image(systemName: "chevron.down")
+        }
+        .buttonStyle(CircleIconButtonStyle(size: 38))
+        .keyboardShortcut(.cancelAction)
+        .help("Close (Esc)")
+        .padding(.leading, 24)
+        .pageTopPadding(34)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func regularLayout(_ item: BaseItem, music: MusicPlayer) -> some View {
+        @Bindable var app = app
+        return HStack(alignment: .center, spacing: 48) {
                     VStack(spacing: 22) {
                         CoverArt(url: music.coverURL(app: app, width: 1000), cornerRadius: 16, systemImage: music.book == nil ? "music.note" : "book.closed.fill")
                             .frame(maxWidth: 460, maxHeight: 460)
@@ -483,7 +608,7 @@ struct NowPlayingView: View {
                                 .textSelection(.enabled)
                         }
                     }
-                    .frame(minWidth: 340, maxWidth: 480)
+                    .frame(minWidth: 320, maxWidth: 480)
 
                     VStack(spacing: 14) {
                         if let book = music.book {
@@ -507,34 +632,124 @@ struct NowPlayingView: View {
                         }
                     }
                     .padding(.top, 18)
+                    #if os(macOS)
                     .frame(width: 400)
+                    #else
+                    .frame(minWidth: 300, maxWidth: 400)
+                    #endif
                     .frame(maxHeight: .infinity)
                     .background(.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.white.opacity(0.08)))
                 }
                 .padding(.horizontal, 48)
-                .padding(.top, 64)
+                .pageTopPadding(64)
                 .padding(.bottom, 32)
+    }
+
+    #if os(iOS)
+    /// One column for the iPhone: the artwork, or the queue, lyrics, or chapters in its place, over the controls.
+    private func compactLayout(_ item: BaseItem, music: MusicPlayer) -> some View {
+        VStack(spacing: 18) {
+            ZStack {
+                Capsule()
+                    .fill(.white.opacity(0.35))
+                    .frame(width: 38, height: 5)
+                HStack {
+                    Button {
+                        app.showsNowPlaying = false
+                    } label: {
+                        Image(systemName: "chevron.down")
+                    }
+                    .buttonStyle(CircleIconButtonStyle(size: 34))
+                    .accessibilityLabel("Close")
+                    Spacer()
+                }
+            }
+            .contentShape(Rectangle())
+            .gesture(dismissGesture)
+
+            if showsPanel {
+                compactPanel(music: music)
+                    .frame(maxHeight: .infinity)
+                    .transition(.opacity)
+            } else {
+                CoverArt(url: music.coverURL(app: app, width: 1000), cornerRadius: 14, systemImage: music.book == nil ? "music.note" : "book.closed.fill")
+                    .aspectRatio(1, contentMode: .fit)
+                    .frame(maxWidth: 420, maxHeight: .infinity)
+                    .shadow(color: .black.opacity(0.5), radius: 24, y: 12)
+                    .scaleEffect(music.isPlaying ? 1 : 0.9)
+                    .animation(.spring(response: 0.45, dampingFraction: 0.75), value: music.isPlaying)
+                    .gesture(dismissGesture)
+                    .transition(.opacity)
             }
 
-            Button {
-                app.showsNowPlaying = false
-            } label: {
-                Image(systemName: "chevron.down")
+            VStack(spacing: 16) {
+                if let book = music.book {
+                    bookControls(book, music: music)
+                } else {
+                    songControls(item, music: music)
+                }
             }
-            .buttonStyle(CircleIconButtonStyle(size: 38))
-            .keyboardShortcut(.cancelAction)
-            .help("Close (Esc)")
-            .padding(.leading, 24)
-            .padding(.top, 34)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+
+            HStack {
+                if music.book != nil {
+                    Spacer()
+                    panelButton(.chapters, systemImage: "list.bullet", label: "Chapters")
+                    Spacer()
+                    AirPlayButton()
+                        .frame(width: 36, height: 36)
+                    Spacer()
+                } else {
+                    panelButton(.lyrics, systemImage: "quote.bubble", label: "Lyrics")
+                    Spacer()
+                    AirPlayButton()
+                        .frame(width: 36, height: 36)
+                    Spacer()
+                    panelButton(.queue, systemImage: "list.bullet", label: "Queue")
+                }
+            }
+            .padding(.horizontal, 24)
         }
-        .onChange(of: music.current == nil) { _, empty in
-            if empty {
-                app.showsNowPlaying = false
+        .padding(.horizontal, 24)
+        .padding(.top, topSafeArea > 0 ? 8 : 16)
+        .padding(.bottom, 8)
+        .animation(.easeInOut(duration: 0.25), value: showsPanel)
+    }
+
+    @ViewBuilder
+    private func compactPanel(music: MusicPlayer) -> some View {
+        if let book = music.book {
+            ChaptersPanel(book: book, music: music)
+        } else {
+            switch app.nowPlayingPanel {
+            case .queue, .chapters: QueuePanel(music: music)
+            case .lyrics: LyricsPanel(music: music)
             }
         }
     }
+
+    private func panelButton(_ panel: NowPlayingPanel, systemImage: String, label: LocalizedStringKey) -> some View {
+        let active = showsPanel && (app.music.book != nil || app.nowPlayingPanel == panel)
+        return MusicControlButton(systemImage: systemImage, help: label, size: 40, active: active) {
+            if active {
+                showsPanel = false
+            } else {
+                app.nowPlayingPanel = panel
+                showsPanel = true
+            }
+        }
+    }
+
+    /// Swiping down closes Now Playing, like a sheet.
+    private var dismissGesture: some Gesture {
+        DragGesture(minimumDistance: 20)
+            .onEnded { value in
+                if value.translation.height > 100, abs(value.translation.width) < value.translation.height {
+                    app.showsNowPlaying = false
+                }
+            }
+    }
+    #endif
 
     @ViewBuilder
     private func songControls(_ item: BaseItem, music: MusicPlayer) -> some View {
@@ -753,7 +968,9 @@ private struct QueuePanel: View {
                 .queueRowStyle()
 
                 if upcoming.isEmpty {
-                    Text(music.repeatMode == .all ? "The queue starts over after this song." : "Nothing else is queued. Right-click a song or album and choose “Play Next” or “Add to Queue”.")
+                    Text(music.repeatMode == .all ? String(localized: "The queue starts over after this song.")
+                        : platformText(mac: String(localized: "Nothing else is queued. Right-click a song or album and choose “Play Next” or “Add to Queue”."),
+                                       touch: String(localized: "Nothing else is queued. Touch and hold a song or album and choose “Play Next” or “Add to Queue”.")))
                         .font(.system(size: 12))
                         .foregroundStyle(palette.tertiaryText)
                         .padding(.vertical, 6)
@@ -896,6 +1113,17 @@ private struct QueueRow: View {
             }
         }
         .onHover { hovering = $0 }
+        #if os(iOS)
+        .swipeActions(edge: .trailing) {
+            if !isCurrent {
+                Button(role: .destructive) {
+                    music.remove(entry)
+                } label: {
+                    Label("Remove from Queue", systemImage: "trash")
+                }
+            }
+        }
+        #endif
         .contextMenu {
             if !isCurrent {
                 Button {

@@ -101,6 +101,9 @@ struct MusicBrowseView: View {
                 }
             }
         }
+        .pullToRefresh {
+            await load(reset: true)
+        }
         .task(id: reloadKey) {
             await load(reset: true)
         }
@@ -131,6 +134,7 @@ struct MusicBrowseView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 18) {
             PageTitle(title: section.title, subtitle: subtitle)
+            CompactMusicSections()
             HStack(spacing: 10) {
                 Menu {
                     Picker("Sort By", selection: $sort) {
@@ -200,7 +204,7 @@ struct MusicBrowseView: View {
     private var emptyState: some View {
         if section == .playlists, !favoritesOnly, filterText.isEmpty {
             EmptyStateView(systemImage: "music.note.list", title: String(localized: "No playlists yet"),
-                           message: String(localized: "Create one with “New Playlist”, or right-click any song or album and choose “Add to Playlist”."))
+                           message: platformText(mac: String(localized: "Create one with “New Playlist”, or right-click any song or album and choose “Add to Playlist”."), touch: String(localized: "Create one with “New Playlist”, or touch and hold any song or album and choose “Add to Playlist”.")))
                 .frame(height: 320)
         } else {
             EmptyStateView(systemImage: "music.note", title: String(localized: "Nothing to show"), message: String(localized: "Try a different filter."))
@@ -214,9 +218,9 @@ struct MusicBrowseView: View {
     private var content: some View {
         switch section {
         case .artists:
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 170, maximum: 200), spacing: 20, alignment: .top)], spacing: 28) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: Metrics.compact(170, phone: 140), maximum: 200), spacing: Metrics.compact(20, phone: 12), alignment: .top)], spacing: 28) {
                 ForEach(items) { artist in
-                    ArtistCard(artist: artist, size: 150)
+                    ArtistCard(artist: artist, size: Metrics.compact(150, phone: 120))
                         .id(artist.id)
                         .onAppear { loadMoreIfNeeded(artist) }
                 }
@@ -236,9 +240,9 @@ struct MusicBrowseView: View {
             .padding(.horizontal, Metrics.pagePadding - 12)
             .padding(.trailing, 24)
         default:
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 170, maximum: 200), spacing: 22, alignment: .top)], alignment: .leading, spacing: 26) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: Metrics.compact(170, phone: 145), maximum: 200), spacing: Metrics.compact(22, phone: 12), alignment: .top)], alignment: .leading, spacing: 26) {
                 ForEach(items) { item in
-                    MusicCard(item: item)
+                    MusicCard(item: item, width: Metrics.compact(170, phone: 145))
                         .id(item.id)
                         .onAppear { loadMoreIfNeeded(item) }
                 }

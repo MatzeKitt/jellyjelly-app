@@ -111,9 +111,9 @@ struct AudiobooksView: View {
                                 EmptyStateView(systemImage: "books.vertical", title: String(localized: "Nothing to show"), message: String(localized: "Try a different filter."))
                                     .frame(height: 260)
                             } else {
-                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 170, maximum: 200), spacing: 22, alignment: .top)], alignment: .leading, spacing: 26) {
+                                LazyVGrid(columns: [GridItem(.adaptive(minimum: Metrics.compact(170, phone: 145), maximum: 200), spacing: Metrics.compact(22, phone: 12), alignment: .top)], alignment: .leading, spacing: 26) {
                                     ForEach(shown) { book in
-                                        BookCard(book: book)
+                                        BookCard(book: book, width: Metrics.compact(170, phone: 145))
                                             .id(book.id)
                                     }
                                 }
@@ -140,6 +140,9 @@ struct AudiobooksView: View {
                 }
             }
         }
+        .pullToRefresh {
+            await load()
+        }
         .task(id: "\(library.id)|\(app.refreshGeneration)") {
             await load()
         }
@@ -156,53 +159,78 @@ struct AudiobooksView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 18) {
             PageTitle(title: library.displayName, subtitle: books.isEmpty ? nil : String(localized: "\(books.count) audiobooks"))
-            HStack(spacing: 10) {
-                Menu {
-                    Picker("Sort By", selection: $sort) {
-                        ForEach(AudiobookSort.allCases) { option in
-                            Text(option.title).tag(option)
+            Group {
+                if Metrics.isPhone {
+                    // The filter field gets a line of its own, so it doesn't squeeze the chips.
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 10) {
+                            sortMenu
+                            hideFinishedChip
                         }
+                        filterField(width: nil)
                     }
-                    .pickerStyle(.inline)
-                    Divider()
-                    Picker("Order", selection: $descending) {
-                        Text("Ascending").tag(false)
-                        Text("Descending").tag(true)
+                } else {
+                    HStack(spacing: 10) {
+                        sortMenu
+                        hideFinishedChip
+                        Spacer()
+                        filterField(width: 160)
                     }
-                    .pickerStyle(.inline)
-                } label: {
-                    FilterChip(title: sort.title, systemImage: "arrow.up.arrow.down", active: false)
                 }
-                .menuStyle(.button)
-                .buttonStyle(.plain)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .onChange(of: sort) { _, value in
-                    descending = value.defaultDescending
-                }
-
-                Button {
-                    hideFinished.toggle()
-                } label: {
-                    FilterChip(title: String(localized: "Hide Finished"), systemImage: "checkmark.circle", active: hideFinished)
-                }
-                .buttonStyle(.plain)
-
-                Spacer()
-
-                HStack(spacing: 6) {
-                    Image(systemName: "line.3.horizontal.decrease")
-                        .foregroundStyle(palette.tertiaryText)
-                    TextField("Filter", text: $filterText)
-                        .textFieldStyle(.plain)
-                        .frame(width: 160)
-                }
-                .padding(.horizontal, 12)
-                .frame(height: 32)
-                .background(.white.opacity(0.08), in: Capsule())
             }
             .padding(.horizontal, Metrics.pagePadding)
         }
+    }
+
+    private var sortMenu: some View {
+        Menu {
+            Picker("Sort By", selection: $sort) {
+                ForEach(AudiobookSort.allCases) { option in
+                    Text(option.title).tag(option)
+                }
+            }
+            .pickerStyle(.inline)
+            Divider()
+            Picker("Order", selection: $descending) {
+                Text("Ascending").tag(false)
+                Text("Descending").tag(true)
+            }
+            .pickerStyle(.inline)
+        } label: {
+            FilterChip(title: sort.title, systemImage: "arrow.up.arrow.down", active: false)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .onChange(of: sort) { _, value in
+            descending = value.defaultDescending
+        }
+    }
+
+    private var hideFinishedChip: some View {
+        Button {
+            hideFinished.toggle()
+        } label: {
+            FilterChip(title: String(localized: "Hide Finished"), systemImage: "checkmark.circle", active: hideFinished)
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+    }
+
+    /// A fixed width beside the chips, or the whole line when it has one of its own.
+    private func filterField(width: CGFloat?) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "line.3.horizontal.decrease")
+                .foregroundStyle(palette.tertiaryText)
+            TextField("Filter", text: $filterText)
+                .textFieldStyle(.plain)
+                .frame(width: width)
+                .frame(maxWidth: width == nil ? .infinity : nil)
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 32)
+        .background(.white.opacity(0.08), in: Capsule())
     }
 
     private func load() async {
