@@ -58,6 +58,8 @@ targets:
           - "App/Updater.swift"
           - "Resources/Info.plist"
           - "Resources/JellyJelly.entitlements"
+      - path: Support/iOS/PrivacyInfo.xcprivacy
+        buildPhase: resources
     scheme: {}
     settings:
       base:
