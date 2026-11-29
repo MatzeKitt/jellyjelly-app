@@ -4,11 +4,20 @@ import SwiftUI
 struct JellyJellyApp: App {
     #if os(macOS)
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @State private var updater = Updater.shared
+    @State private var updater: Updater
     #else
     @UIApplicationDelegateAdaptor(MobileAppDelegate.self) private var delegate
     #endif
-    @State private var app = AppModel.shared
+    @State private var app: AppModel
+
+    init() {
+        #if os(macOS)
+        // Before anything reads the settings, Sparkle's included.
+        LegacySettings.migrate()
+        _updater = State(initialValue: Updater.shared)
+        #endif
+        _app = State(initialValue: AppModel.shared)
+    }
 
     var body: some Scene {
         #if os(macOS)

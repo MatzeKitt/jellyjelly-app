@@ -1,6 +1,6 @@
 name: JellyJelly
 options:
-  bundleIdPrefix: media.kitt
+  bundleIdPrefix: com.kittmedia
   deploymentTarget:
     macOS: "26.0"
     iOS: "26.2"
@@ -37,7 +37,7 @@ targets:
     scheme: {}
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: media.kitt.JellyJelly
+        PRODUCT_BUNDLE_IDENTIFIER: com.kittmedia.JellyJelly
         PRODUCT_NAME: JellyJelly
         INFOPLIST_FILE: JellyJelly/Resources/Info.plist
         SWIFT_OBJC_BRIDGING_HEADER: JellyJelly/Player/MPV/JellyJelly-Bridging-Header.h
@@ -63,7 +63,7 @@ targets:
     scheme: {}
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: media.kitt.JellyJelly
+        PRODUCT_BUNDLE_IDENTIFIER: com.kittmedia.JellyJelly
         PRODUCT_NAME: JellyJelly
         INFOPLIST_FILE: Support/iOS/Info.plist
         TARGETED_DEVICE_FAMILY: "1,2"

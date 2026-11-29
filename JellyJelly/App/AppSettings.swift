@@ -264,3 +264,28 @@ final class AppSettings {
         sidebarCollapsed = defaults.bool(forKey: "sidebarCollapsed")
     }
 }
+
+#if os(macOS)
+/// The Mac app's settings from before it moved to the bundle identifier `com.kittmedia.JellyJelly`. macOS keeps
+/// settings per identifier, so they're copied over once, keeping the server, the user, and every preference.
+enum LegacySettings {
+    private static let identifier = "media.kitt.JellyJelly"
+    private static let migratedKey = "migratedLegacySettings"
+
+    static func migrate() {
+        let defaults = UserDefaults.standard
+        guard Bundle.main.bundleIdentifier != identifier,
+              !defaults.bool(forKey: migratedKey)
+        else {
+            return
+        }
+        defer { defaults.set(true, forKey: migratedKey) }
+        guard let legacy = defaults.persistentDomain(forName: identifier) else {
+            return
+        }
+        for (key, value) in legacy where defaults.object(forKey: key) == nil {
+            defaults.set(value, forKey: key)
+        }
+    }
+}
+#endif
