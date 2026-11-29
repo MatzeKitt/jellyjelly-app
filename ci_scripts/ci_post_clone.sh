@@ -2,8 +2,8 @@
 # Prepares the iOS build on Xcode Cloud, which runs this right after cloning.
 #
 # The Xcode project isn't in the repository, since XcodeGen generates it from
-# project.yml. So this sets the version, generates the project and resolves its
-# packages, which Xcode Cloud doesn't do on its own.
+# project.yml, so this sets the version and generates the project. Only its
+# Package.resolved is committed, as Xcode Cloud doesn't resolve packages itself.
 #
 # A tag like v1.2.3 becomes the version (CFBundleShortVersionString), like for
 # the Mac release. The build number (CFBundleVersion) is Xcode Cloud's, as App
@@ -42,7 +42,5 @@ sed -i '' -E "s/^( +CURRENT_PROJECT_VERSION: ).*/\1\"$CI_BUILD_NUMBER\"/" projec
 grep -E "^ +(MARKETING_VERSION|CURRENT_PROJECT_VERSION):" project.yml
 
 brew install xcodegen
+# Keeps the committed Package.resolved, which Xcode Cloud resolves the packages from.
 xcodegen generate
-
-# Xcode Cloud builds with automatic package resolution turned off and needs Package.resolved.
-xcodebuild -resolvePackageDependencies -project JellyJelly.xcodeproj -scheme "JellyJelly iOS"
