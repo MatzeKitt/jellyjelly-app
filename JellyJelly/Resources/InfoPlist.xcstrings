@@ -46,7 +46,7 @@
       "localizations" : {
         "de" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "translated",
             "value" : "JellyJelly verbindet sich mit deinem Jellyfin-Server im lokalen Netzwerk."
           }
         },
