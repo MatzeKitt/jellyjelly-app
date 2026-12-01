@@ -622,8 +622,17 @@ final class PlayerModel {
         seek(to: end)
     }
 
+    /// The next item in the queue that can play, skipping those that aren't downloaded while the server
+    /// can't be reached, and what follows it.
+    private var nextInQueue: (item: BaseItem, rest: [BaseItem])? {
+        guard let index = queue.firstIndex(where: app.isAvailable) else {
+            return nil
+        }
+        return (queue[index], Array(queue[(index + 1)...]))
+    }
+
     private func updateUpNext() {
-        guard app.settings.autoplayNext, !upNextDismissed, let next = queue.first, duration > 0 else {
+        guard app.settings.autoplayNext, !upNextDismissed, let next = nextInQueue?.item, duration > 0 else {
             upNext = nil
             return
         }
@@ -646,7 +655,7 @@ final class PlayerModel {
             return
         }
         hasEnded = true
-        if app.settings.autoplayNext, !upNextDismissed, !queue.isEmpty {
+        if app.settings.autoplayNext, !upNextDismissed, nextInQueue != nil {
             playNext()
         } else {
             position = duration
@@ -730,11 +739,11 @@ final class PlayerModel {
     }
 
     func playNext() {
-        guard let next = queue.first else {
+        guard let next = nextInQueue else {
             close()
             return
         }
-        switchTo(next, queue: Array(queue.dropFirst()))
+        switchTo(next.item, queue: next.rest)
     }
 
     func toggleFullScreen() {

@@ -5,6 +5,8 @@ enum APIError: LocalizedError {
     case http(Int, String?)
     case decoding(Error)
     case notAuthenticated
+    /// The server can't be reached, and nothing was saved to answer the request with.
+    case offline
 
     var errorDescription: String? {
         switch self {
@@ -21,6 +23,8 @@ enum APIError: LocalizedError {
             return String(localized: "Unexpected server response: \(error.localizedDescription)")
         case .notAuthenticated:
             return String(localized: "You are not signed in.")
+        case .offline:
+            return String(localized: "The server can't be reached right now.")
         }
     }
 }
@@ -69,6 +73,24 @@ final class JellyfinClient: @unchecked Sendable {
     private(set) var token: String?
     private(set) var userId: String?
     private let session: URLSession
+    /// Asks whether the server is there, apart from `session`, whose requests are cancelled when it isn't.
+    private let probeSession: URLSession
+    /// Saved answers for browsing while the server can't be reached; only for a signed-in user.
+    let cache: ResponseCache?
+
+    /// Called with `true` when the server stops answering and with `false` once it answers again.
+    var onReachabilityChange: (@Sendable (_ offline: Bool) -> Void)?
+    /// The downloads, which answer for the server while it can't be reached.
+    var offlineLibrary: (@MainActor @Sendable () -> OfflineLibrary)?
+
+    private let lock = NSLock()
+    private var _isOffline = false
+    private var probe: Task<PublicSystemInfo?, Never>?
+    /// Whether requests wait for the running probe, which is the case until the first one has answered.
+    private var awaitsProbe = false
+
+    /// How long the server may take to answer whether it's there.
+    static let probeTimeout: TimeInterval = 5
 
     static let standardFields = [
         "Overview", "PrimaryImageAspectRatio", "DateCreated", "Genres", "ChildCount",
@@ -85,6 +107,11 @@ final class JellyfinClient: @unchecked Sendable {
         configuration.httpMaximumConnectionsPerHost = 8
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         self.session = URLSession(configuration: configuration)
+        let probeConfiguration = URLSessionConfiguration.ephemeral
+        probeConfiguration.timeoutIntervalForRequest = Self.probeTimeout
+        probeConfiguration.timeoutIntervalForResource = Self.probeTimeout
+        self.probeSession = URLSession(configuration: probeConfiguration)
+        self.cache = userId.map(ResponseCache.init)
     }
 
     /// Normalizes user input like `jellyfin.local:8096` into a base URL.
@@ -135,7 +162,9 @@ final class JellyfinClient: @unchecked Sendable {
     }
 
     private func request(_ method: String, _ path: String, query: [URLQueryItem] = [], body: Data? = nil) async throws -> Data {
-        var request = URLRequest(url: url(path, query: query))
+        let url = url(path, query: query)
+        try await checkReachable()
+        var request = URLRequest(url: url)
         request.httpMethod = method
         request.setValue(authorizationHeader, forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -143,19 +172,93 @@ final class JellyfinClient: @unchecked Sendable {
             request.httpBody = body
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
-        let (data, response) = try await session.data(for: request)
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch {
+            guard tracksReachability, let code = (error as? URLError)?.code else {
+                throw error
+            }
+            if Self.unreachableCodes.contains(code) {
+                setOffline(true)
+                throw APIError.offline
+            }
+            // Requests still waiting when the server was found missing are cancelled, and fail as offline too.
+            if code == .cancelled, isOffline, !Task.isCancelled {
+                throw APIError.offline
+            }
+            // A slow answer or a dropped connection doesn't mean the server is gone; asking it tells.
+            if Self.unreliableCodes.contains(code), await checkReachability().value == nil {
+                throw APIError.offline
+            }
+            throw error
+        }
         guard let http = response as? HTTPURLResponse else {
             throw APIError.http(0, nil)
         }
+        // A reverse proxy answers on its own while the server behind it is down.
+        if tracksReachability, Self.isGatewayFailure(http.statusCode) {
+            setOffline(true)
+            throw APIError.offline
+        }
+        setOffline(false)
         guard (200..<300).contains(http.statusCode) else {
             throw APIError.http(http.statusCode, String(data: data.prefix(300), encoding: .utf8))
         }
         return data
     }
 
-    private func get<T: Decodable>(_ path: String, query: [URLQueryItem] = [], as type: T.Type = T.self) async throws -> T {
-        let data = try await request("GET", path, query: query)
-        return try decode(data)
+    /// Fetches a page's data and saves it, or answers with the saved copy while the server can't be reached.
+    ///
+    /// - Returns: The data, and whether it is the saved copy.
+    private func fetch(_ path: String, query: [URLQueryItem]) async throws -> (data: Data, isSaved: Bool) {
+        let url = url(path, query: query)
+        do {
+            let data = try await request("GET", path, query: query)
+            cache?.store(data, for: url)
+            return (data, false)
+        } catch APIError.offline {
+            guard let saved = cache?.data(for: url) else {
+                throw APIError.offline
+            }
+            return (saved, true)
+        }
+    }
+
+    /// - Parameter saved: Whether to save the answer for browsing while the server can't be reached.
+    private func get<T: Decodable>(_ path: String, query: [URLQueryItem] = [], saved: Bool = true, as type: T.Type = T.self) async throws -> T {
+        if saved, cache != nil {
+            return try decode(try await fetch(path, query: query).data)
+        }
+        return try decode(try await request("GET", path, query: query))
+    }
+
+    /// A list of items. While the server can't be reached, a saved list keeps only what plays without it,
+    /// and a list that was never saved comes from the downloads, if they can tell.
+    private func itemList(_ path: String, query: [URLQueryItem],
+                          offline fallback: @escaping @Sendable (OfflineLibrary) -> [BaseItem]?) async throws -> ItemsResponse {
+        do {
+            let (data, isSaved) = try await fetch(path, query: query)
+            let response: ItemsResponse = try decode(data)
+            guard isSaved else {
+                return response
+            }
+            return await offlineContent().filter(response)
+        } catch APIError.offline {
+            let library = await offlineContent()
+            guard let items = fallback(library) else {
+                throw APIError.offline
+            }
+            return ItemsResponse(items: items, totalRecordCount: items.count, startIndex: 0)
+        }
+    }
+
+    private func offlineContent() async -> OfflineLibrary {
+        guard let offlineLibrary else {
+            return OfflineLibrary()
+        }
+        return await offlineLibrary()
     }
 
     private func send<T: Decodable>(_ method: String, _ path: String, query: [URLQueryItem] = [], json: Any? = nil, as type: T.Type = T.self) async throws -> T {
@@ -178,14 +281,110 @@ final class JellyfinClient: @unchecked Sendable {
 
     private var userQuery: URLQueryItem { URLQueryItem(name: "userId", value: userId) }
 
+    // MARK: - Reachability
+
+    /// Whether the server didn't answer the last request. Requests then fail right away, or get the saved answer.
+    var isOffline: Bool {
+        lock.withLock { _isOffline }
+    }
+
+    /// Asks the server whether it's there, without waiting long, and returns its info if it answered.
+    /// Callers at the same time share one request.
+    ///
+    /// - Parameter blocking: Holds back other requests until the answer is in, so they don't wait for
+    ///   a server that isn't there; used at launch.
+    @discardableResult
+    func checkReachability(blocking: Bool = false) -> Task<PublicSystemInfo?, Never> {
+        lock.withLock {
+            if let probe {
+                return probe
+            }
+            let task = Task { [self] in
+                let info = await runProbe()
+                lock.withLock {
+                    probe = nil
+                    awaitsProbe = false
+                }
+                setOffline(info == nil)
+                return info
+            }
+            probe = task
+            awaitsProbe = awaitsProbe || blocking
+            return task
+        }
+    }
+
+    private func runProbe() async -> PublicSystemInfo? {
+        var request = URLRequest(url: url("/System/Info/Public"), timeoutInterval: Self.probeTimeout)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        guard let (data, response) = try? await probeSession.data(for: request),
+              let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status)
+        else {
+            return nil
+        }
+        // A captive portal answers too, but not with the server's info.
+        guard let info = try? JellyfinJSON.decoder.decode(PublicSystemInfo.self, from: data), info.id != nil else {
+            return nil
+        }
+        return info
+    }
+
+    /// Waits for the probe at launch, then fails right away while the server can't be reached.
+    private func checkReachable() async throws {
+        let pending = lock.withLock { awaitsProbe ? probe : nil }
+        if let pending {
+            _ = await pending.value
+        }
+        if isOffline {
+            throw APIError.offline
+        }
+    }
+
+    /// Only a signed-in session goes offline; signing in reports its errors as they are.
+    private var tracksReachability: Bool { userId != nil }
+
+    private func setOffline(_ offline: Bool) {
+        guard tracksReachability else {
+            return
+        }
+        let changed = lock.withLock {
+            defer { _isOffline = offline }
+            return _isOffline != offline
+        }
+        guard changed else {
+            return
+        }
+        if offline {
+            // Requests still waiting would otherwise wait for their timeout; they fall back to saved answers.
+            session.getAllTasks { tasks in
+                tasks.forEach { $0.cancel() }
+            }
+        }
+        onReachabilityChange?(offline)
+    }
+
+    /// Errors that leave no doubt that the server can't be reached.
+    private static let unreachableCodes: Set<URLError.Code> = [
+        .notConnectedToInternet, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed, .internationalRoamingOff,
+        .dataNotAllowed, .callIsActive, .cannotLoadFromNetwork,
+    ]
+
+    /// Errors that may also happen while the server is there, e.g. on a slow answer.
+    private static let unreliableCodes: Set<URLError.Code> = [.timedOut, .networkConnectionLost, .secureConnectionFailed]
+
+    /// Errors a reverse proxy or CDN answers with when the server behind it is down.
+    private static func isGatewayFailure(_ status: Int) -> Bool {
+        [502, 503, 504].contains(status) || (520...530).contains(status)
+    }
+
     // MARK: - Server & authentication
 
     func publicSystemInfo() async throws -> PublicSystemInfo {
-        try await get("/System/Info/Public")
+        try await get("/System/Info/Public", saved: false)
     }
 
     func publicUsers() async throws -> [UserDto] {
-        try await get("/Users/Public")
+        try await get("/Users/Public", saved: false)
     }
 
     func authenticate(username: String, password: String) async throws -> AuthenticationResult {
@@ -193,7 +392,7 @@ final class JellyfinClient: @unchecked Sendable {
     }
 
     func quickConnectEnabled() async -> Bool {
-        (try? await get("/QuickConnect/Enabled", as: Bool.self)) ?? false
+        (try? await get("/QuickConnect/Enabled", saved: false, as: Bool.self)) ?? false
     }
 
     func quickConnectInitiate() async throws -> QuickConnectResult {
@@ -201,7 +400,7 @@ final class JellyfinClient: @unchecked Sendable {
     }
 
     func quickConnectState(secret: String) async throws -> QuickConnectResult {
-        try await get("/QuickConnect/Connect", query: [URLQueryItem(name: "secret", value: secret)])
+        try await get("/QuickConnect/Connect", query: [URLQueryItem(name: "secret", value: secret)], saved: false)
     }
 
     func authenticateWithQuickConnect(secret: String) async throws -> AuthenticationResult {
@@ -209,7 +408,7 @@ final class JellyfinClient: @unchecked Sendable {
     }
 
     func currentUser() async throws -> UserDto {
-        try await get("/Users/Me")
+        try await get("/Users/Me", saved: false)
     }
 
     func logout() async {
@@ -235,16 +434,29 @@ final class JellyfinClient: @unchecked Sendable {
     }
 
     func items(_ query: ItemQuery) async throws -> ItemsResponse {
-        try await get("/Items", query: [userQuery] + query.queryItems)
+        try await itemList("/Items", query: [userQuery] + query.queryItems) { $0.items(matching: query) }
     }
 
     /// The single-item endpoint always returns full details, including media sources and chapters.
     func item(_ id: String) async throws -> BaseItem {
-        try await get("/Items/\(id)", query: [userQuery])
+        do {
+            let (data, isSaved) = try await fetch("/Items/\(id)", query: [userQuery])
+            let item: BaseItem = try decode(data)
+            guard isSaved else {
+                return item
+            }
+            return await offlineContent().updating(item)
+        } catch APIError.offline {
+            let library = await offlineContent()
+            guard let item = library.item(id) else {
+                throw APIError.offline
+            }
+            return item
+        }
     }
 
     func resumeItems(limit: Int = 24, parentId: String? = nil) async throws -> [BaseItem] {
-        let response: ItemsResponse = try await get("/UserItems/Resume", query: [
+        try await itemList("/UserItems/Resume", query: [
             userQuery,
             URLQueryItem(name: "limit", value: String(limit)),
             URLQueryItem(name: "parentId", value: parentId),
@@ -252,12 +464,11 @@ final class JellyfinClient: @unchecked Sendable {
             URLQueryItem(name: "fields", value: Self.standardFields.joined(separator: ",")),
             URLQueryItem(name: "enableUserData", value: "true"),
             URLQueryItem(name: "enableTotalRecordCount", value: "false"),
-        ])
-        return response.items
+        ]) { $0.resumable(limit: limit, parentId: parentId) }.items
     }
 
     func nextUp(limit: Int = 24, seriesId: String? = nil) async throws -> [BaseItem] {
-        let response: ItemsResponse = try await get("/Shows/NextUp", query: [
+        try await itemList("/Shows/NextUp", query: [
             userQuery,
             URLQueryItem(name: "limit", value: String(limit)),
             URLQueryItem(name: "seriesId", value: seriesId),
@@ -265,37 +476,43 @@ final class JellyfinClient: @unchecked Sendable {
             URLQueryItem(name: "enableUserData", value: "true"),
             URLQueryItem(name: "enableResumable", value: "false"),
             URLQueryItem(name: "enableTotalRecordCount", value: "false"),
-        ])
-        return response.items
+        ]) { _ in [] }.items
     }
 
     func latest(parentId: String, limit: Int = 20) async throws -> [BaseItem] {
-        try await get("/Items/Latest", query: [
-            userQuery,
-            URLQueryItem(name: "parentId", value: parentId),
-            URLQueryItem(name: "limit", value: String(limit)),
-            URLQueryItem(name: "fields", value: Self.standardFields.joined(separator: ",")),
-            URLQueryItem(name: "enableUserData", value: "true"),
-        ])
+        do {
+            let (data, isSaved) = try await fetch("/Items/Latest", query: [
+                userQuery,
+                URLQueryItem(name: "parentId", value: parentId),
+                URLQueryItem(name: "limit", value: String(limit)),
+                URLQueryItem(name: "fields", value: Self.standardFields.joined(separator: ",")),
+                URLQueryItem(name: "enableUserData", value: "true"),
+            ])
+            let items: [BaseItem] = try decode(data)
+            guard isSaved else {
+                return items
+            }
+            return await offlineContent().filter(items)
+        } catch APIError.offline {
+            return []
+        }
     }
 
     func seasons(seriesId: String) async throws -> [BaseItem] {
-        let response: ItemsResponse = try await get("/Shows/\(seriesId)/Seasons", query: [
+        try await itemList("/Shows/\(seriesId)/Seasons", query: [
             userQuery,
             URLQueryItem(name: "fields", value: "Overview,ChildCount,RecursiveItemCount"),
             URLQueryItem(name: "enableUserData", value: "true"),
-        ])
-        return response.items
+        ]) { $0.seasons(of: seriesId) }.items
     }
 
     func episodes(seriesId: String, seasonId: String? = nil) async throws -> [BaseItem] {
-        let response: ItemsResponse = try await get("/Shows/\(seriesId)/Episodes", query: [
+        try await itemList("/Shows/\(seriesId)/Episodes", query: [
             userQuery,
             URLQueryItem(name: "seasonId", value: seasonId),
             URLQueryItem(name: "fields", value: (Self.standardFields + ["MediaStreams"]).joined(separator: ",")),
             URLQueryItem(name: "enableUserData", value: "true"),
-        ])
-        return response.items
+        ]) { $0.episodes(seriesId: seriesId, seasonId: seasonId) }.items
     }
 
     func genres(parentId: String) async throws -> [BaseItem] {
@@ -311,28 +528,26 @@ final class JellyfinClient: @unchecked Sendable {
 
     /// Artists with albums of their own, as opposed to every artist that appears on a song.
     func albumArtists(_ query: ItemQuery) async throws -> ItemsResponse {
-        try await get("/Artists/AlbumArtists", query: [userQuery] + query.queryItems)
+        try await itemList("/Artists/AlbumArtists", query: [userQuery] + query.queryItems) { $0.albumArtists(matching: query) }
     }
 
     /// Songs similar to a song, album, artist, or playlist, which Jellyfin calls an Instant Mix.
     func instantMix(itemId: String, limit: Int = 100) async throws -> [BaseItem] {
-        let response: ItemsResponse = try await get("/Items/\(itemId)/InstantMix", query: [
+        try await itemList("/Items/\(itemId)/InstantMix", query: [
             userQuery,
             URLQueryItem(name: "limit", value: String(limit)),
             URLQueryItem(name: "fields", value: Self.standardFields.joined(separator: ",")),
             URLQueryItem(name: "enableUserData", value: "true"),
-        ])
-        return response.items
+        ]) { _ in nil }.items
     }
 
     /// The songs of a playlist in their order, each with its `playlistItemId`.
     func playlistItems(_ playlistId: String, fields: [String] = standardFields) async throws -> [BaseItem] {
-        let response: ItemsResponse = try await get("/Playlists/\(playlistId)/Items", query: [
+        try await itemList("/Playlists/\(playlistId)/Items", query: [
             userQuery,
             URLQueryItem(name: "fields", value: fields.joined(separator: ",")),
             URLQueryItem(name: "enableUserData", value: "true"),
-        ])
-        return response.items
+        ]) { _ in nil }.items
     }
 
     func playlistInfo(_ playlistId: String) async throws -> PlaylistInfo {
@@ -394,7 +609,7 @@ final class JellyfinClient: @unchecked Sendable {
     }
 
     func userData(_ itemId: String) async throws -> UserItemData {
-        try await get("/UserItems/\(itemId)/UserData", query: [userQuery])
+        try await get("/UserItems/\(itemId)/UserData", query: [userQuery], saved: false)
     }
 
     func updateUserData(_ itemId: String, _ update: UserDataUpdate) async throws {
@@ -546,7 +761,7 @@ final class JellyfinClient: @unchecked Sendable {
     ]
 
     func mediaSegments(itemId: String) async throws -> [MediaSegment] {
-        let response: SegmentsResponse = try await get("/MediaSegments/\(itemId)")
+        let response: SegmentsResponse = try await get("/MediaSegments/\(itemId)", saved: false)
         return response.items
     }
 
@@ -589,7 +804,7 @@ final class JellyfinClient: @unchecked Sendable {
 
     /// The session the server keeps for this device, used to verify the play method.
     func ownSession() async throws -> SessionInfo? {
-        let sessions: [SessionInfo] = try await get("/Sessions", query: [URLQueryItem(name: "deviceId", value: identity.deviceId)])
+        let sessions: [SessionInfo] = try await get("/Sessions", query: [URLQueryItem(name: "deviceId", value: identity.deviceId)], saved: false)
         return sessions.first { $0.nowPlayingItem != nil } ?? sessions.first
     }
 

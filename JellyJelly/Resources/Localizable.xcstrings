@@ -15,6 +15,17 @@
         }
       }
     },
+    "“%@” isn't downloaded, so it can't play while the server can't be reached." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ ist nicht heruntergeladen und kann nicht abgespielt werden, solange der Server nicht erreichbar ist."
+          }
+        }
+      }
+    },
     "(display %lld×%lld)" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -4737,6 +4748,17 @@
         }
       }
     },
+    "Nothing in “%@” is downloaded, so it can't play while the server can't be reached." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aus „%@“ ist nichts heruntergeladen. Es kann nicht abgespielt werden, solange der Server nicht erreichbar ist."
+          }
+        }
+      }
+    },
     "Nothing matches “%@”." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -4787,6 +4809,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aus"
+          }
+        }
+      }
+    },
+    "Offline" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offline"
           }
         }
       }
@@ -6777,13 +6810,34 @@
         }
       }
     },
-    "The server can't be reached right now. Your downloads are available offline." : {
+    "The server can't be reached" : {
       "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Der Server ist gerade nicht erreichbar. Deine Downloads sind offline verfügbar."
+            "value" : "Der Server ist nicht erreichbar"
+          }
+        }
+      }
+    },
+    "The server can't be reached right now." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server ist gerade nicht erreichbar."
+          }
+        }
+      }
+    },
+    "The server can't be reached. Pages show what was saved, and downloads play." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server ist nicht erreichbar. Seiten zeigen den zuletzt gespeicherten Stand, und Downloads lassen sich abspielen."
           }
         }
       }
@@ -6849,6 +6903,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "In deinen Kanälen gibt es keine ungesehenen Videos."
+          }
+        }
+      }
+    },
+    "There's nothing saved for this page yet. Everything you downloaded is in Downloads." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Für diese Seite ist noch nichts gespeichert. Alles, was du heruntergeladen hast, findest du unter Downloads."
           }
         }
       }
@@ -7028,6 +7093,17 @@
         }
       }
     },
+    "Tries to reach the server again" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Versucht erneut, den Server zu erreichen"
+          }
+        }
+      }
+    },
     "True Black" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -7046,6 +7122,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Versuch es mit einem anderen Filter."
+          }
+        }
+      }
+    },
+    "Try Again" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erneut versuchen"
           }
         }
       }

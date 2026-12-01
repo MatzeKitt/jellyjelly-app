@@ -174,6 +174,21 @@ final class DownloadManager {
         }
     }
 
+    /// Continues once the server can be reached again: syncs progress made offline, picks up watched state
+    /// changed elsewhere, and retries downloads that failed in the meantime.
+    func reconnected() {
+        for (id, status) in statuses {
+            if case .failed = status {
+                statuses[id] = .queued
+            }
+        }
+        pump()
+        Task {
+            await syncOfflineProgress()
+            await refreshUserData()
+        }
+    }
+
     /// Stops all transfers. Unfinished downloads stay on disk and continue on the next sign-in.
     func deactivate() {
         jobs.values.forEach { $0.cancel() }
@@ -267,6 +282,11 @@ final class DownloadManager {
 
     var hasCompleted: Bool {
         records.values.contains(where: \.isComplete)
+    }
+
+    /// The finished downloads, with the watched state and position recorded offline.
+    var completedItems: [BaseItem] {
+        records.values.filter(\.isComplete).map(\.item)
     }
 
     var usedBytes: Int64 {
@@ -386,7 +406,7 @@ final class DownloadManager {
     // MARK: - Server sync
 
     private func syncOfflineProgress() async {
-        guard let client else {
+        guard let client, !client.isOffline else {
             return
         }
         for record in records.values where record.needsSync == true {
@@ -403,7 +423,8 @@ final class DownloadManager {
 
     /// Picks up watched state and resume points that changed on other devices.
     func refreshUserData() async {
-        guard let client else {
+        // Offline, the server's answers would only be the downloads themselves.
+        guard let client, !client.isOffline else {
             return
         }
         let ids = Array(records.keys)
@@ -428,8 +449,9 @@ final class DownloadManager {
 
     // MARK: - Queue
 
+    /// Starts queued downloads; while the server can't be reached, they wait.
     private func pump() {
-        guard client != nil else {
+        guard let client, !client.isOffline else {
             return
         }
         let queued = records.values
@@ -541,8 +563,15 @@ final class DownloadManager {
     private func finish(_ itemId: String, failure message: String) {
         jobs[itemId] = nil
         active.remove(itemId)
-        statuses[itemId] = .failed(message)
         progress[itemId] = nil
+        guard let client, !client.isOffline else {
+            // It continues once the server can be reached again.
+            statuses[itemId] = .queued
+            return
+        }
+        statuses[itemId] = .failed(message)
+        // A transfer that broke off may be the first sign that the server is gone.
+        client.checkReachability()
         pump()
     }
 

@@ -61,10 +61,16 @@ struct HomeView: View {
                     }
                 }
 
-                if loaded && heroItems.isEmpty && continueWatching.isEmpty && feed.items.isEmpty && latest.isEmpty {
-                    EmptyStateView(systemImage: "sparkles.tv", title: String(localized: "Nothing here yet"),
-                                   message: String(localized: "Add some media to your Jellyfin libraries and it will show up here."))
-                        .frame(height: 400)
+                if loaded && heroItems.isEmpty && continueWatching.isEmpty && feed.items.isEmpty && nextUp.isEmpty && latest.isEmpty {
+                    if app.isOffline {
+                        EmptyStateView(systemImage: "wifi.slash", title: String(localized: "The server can't be reached"),
+                                       message: String(localized: "There's nothing saved for this page yet. Everything you downloaded is in Downloads."))
+                            .frame(height: 400)
+                    } else {
+                        EmptyStateView(systemImage: "sparkles.tv", title: String(localized: "Nothing here yet"),
+                                       message: String(localized: "Add some media to your Jellyfin libraries and it will show up here."))
+                            .frame(height: 400)
+                    }
                 }
             }
             .padding(.bottom, 60)
