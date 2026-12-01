@@ -38,7 +38,7 @@ struct PlaylistView: View {
             ForEach(Array(tracks.enumerated()), id: \.element.entryKey) { index, track in
                 // The iPhone keeps each row to the song itself, leaving out its position and album.
                 TrackRow(item: track, number: Metrics.isPhone ? nil : index + 1, showsArtwork: true, showsAlbum: !Metrics.isPhone, onPlay: {
-                    app.music.play(tracks, startingAt: index)
+                    app.music.play(tracks, startingAt: index, from: playlist)
                 }, extraMenu: AnyView(
                     Button(role: .destructive) {
                         remove(track)
@@ -86,7 +86,7 @@ struct PlaylistView: View {
         MusicHeader(kind: String(localized: "Playlist"), title: playlist.displayName, artworkURL: app.client?.coverURL(playlist, width: 800),
                     placeholderImage: "music.note.list", details: details) {
             Button {
-                app.music.play(tracks, shuffle: false)
+                app.music.play(tracks, shuffle: false, from: playlist)
             } label: {
                 Label("Play", systemImage: "play.fill")
             }
@@ -94,7 +94,7 @@ struct PlaylistView: View {
             .disabled(tracks.isEmpty)
 
             Button {
-                app.music.play(tracks, shuffle: true)
+                app.music.play(tracks, shuffle: true, from: playlist)
             } label: {
                 Label("Shuffle", systemImage: "shuffle")
             }

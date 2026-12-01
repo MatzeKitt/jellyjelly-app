@@ -3,12 +3,18 @@ import SwiftUI
 /// Right-click actions, the Mac counterpart of JellyGoose's long-press menu.
 struct ItemContextMenu: ViewModifier {
     var item: BaseItem
+    /// Actions added to the end, for where the item is shown.
+    var extra: AnyView?
     @Environment(AppModel.self) private var app
 
     func body(content: Content) -> some View {
         // The builder runs with every card's body, so the items live in their own view and are only built for the menu.
         content.contextMenu {
             ItemMenuItems(item: item, app: app)
+            if let extra {
+                Divider()
+                extra
+            }
         }
     }
 }
@@ -163,8 +169,8 @@ struct DownloadMenuItems: View {
 }
 
 extension View {
-    func itemContextMenu(_ item: BaseItem) -> some View {
-        modifier(ItemContextMenu(item: item))
+    func itemContextMenu(_ item: BaseItem, extra: AnyView? = nil) -> some View {
+        modifier(ItemContextMenu(item: item, extra: extra))
     }
 }
 

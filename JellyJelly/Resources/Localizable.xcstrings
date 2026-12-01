@@ -2565,6 +2565,17 @@
         }
       }
     },
+    "Continue" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weitermachen"
+          }
+        }
+      }
+    },
     "Continue Listening" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -2583,6 +2594,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Weiterschauen"
+          }
+        }
+      }
+    },
+    "Continues with “%@”" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weiter mit „%@“"
           }
         }
       }
@@ -5631,6 +5653,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Downloads entfernen"
+          }
+        }
+      }
+    },
+    "Remove from Continue" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aus „Weitermachen“ entfernen"
           }
         }
       }

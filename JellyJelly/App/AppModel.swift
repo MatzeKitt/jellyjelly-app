@@ -377,8 +377,9 @@ final class AppModel {
         reconnectTask?.cancel()
         reconnectTask = nil
         player?.close()
-        // The saved queue belongs to this user.
+        // The saved queue and the albums and playlists to continue belong to this user.
         music.stop()
+        music.continueList.removeAll()
         // Downloads stay on disk for the next sign-in of the same user.
         downloads.deactivate()
         if let client {
