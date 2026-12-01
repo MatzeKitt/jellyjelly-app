@@ -46,7 +46,12 @@ extension AppModel {
     func playMusic(_ item: BaseItem, shuffle: Bool = false) {
         Task {
             do {
-                music.play(try await songs(of: item), shuffle: shuffle)
+                let songs = try await songs(of: item)
+                guard !songs.isEmpty || !isOffline else {
+                    errorMessage = String(localized: "Nothing in “\(item.displayName)” is downloaded, so it can't play while the server can't be reached.")
+                    return
+                }
+                music.play(songs, shuffle: shuffle)
             } catch {
                 errorMessage = error.localizedDescription
             }

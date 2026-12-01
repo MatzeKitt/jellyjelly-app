@@ -240,6 +240,15 @@ struct ContentStack: View {
                 .transition(.opacity)
             }
         }
+        .overlay(alignment: .top) {
+            // The sidebar shows it otherwise.
+            if isCompactLayout && app.isOffline {
+                OfflineBanner()
+                    .pageTopPadding(34)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .animation(.easeOut(duration: 0.25), value: app.isOffline)
         .animation(.easeOut(duration: 0.22), value: path.count)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             // The compact layout shows the player in the tab bar instead.

@@ -88,6 +88,12 @@ struct Sidebar: View {
             if let server = app.serverName {
                 Text("\(server) · Jellyfin \(app.serverVersion ?? "")")
             }
+            if app.isOffline {
+                Text("The server can't be reached. Pages show what was saved, and downloads play.")
+                Button("Try Again") {
+                    app.reconnect()
+                }
+            }
             Divider()
             Menu("Color Scheme") {
                 ForEach(ThemeScheme.allCases) { scheme in
@@ -111,15 +117,27 @@ struct Sidebar: View {
                 ChannelAvatar(url: app.user.flatMap { user in user.primaryImageTag.flatMap { app.client?.userImageURL(userId: user.id, tag: $0) } },
                               name: app.user?.name, size: 38)
                     .overlay(Circle().strokeBorder(palette.accent, lineWidth: 2))
+                    .overlay(alignment: .bottomTrailing) {
+                        if app.isOffline && collapsed {
+                            offlineBadge
+                        }
+                    }
                 if !collapsed {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(app.user?.name ?? "")
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(palette.text)
-                        Text(app.serverName ?? "Jellyfin")
-                            .font(.system(size: 11))
-                            .foregroundStyle(palette.tertiaryText)
-                            .lineLimit(1)
+                        if app.isOffline {
+                            Label("Offline", systemImage: "wifi.slash")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(palette.accent)
+                                .lineLimit(1)
+                        } else {
+                            Text(app.serverName ?? "Jellyfin")
+                                .font(.system(size: 11))
+                                .foregroundStyle(palette.tertiaryText)
+                                .lineLimit(1)
+                        }
                     }
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.up.chevron.down")
@@ -133,6 +151,16 @@ struct Sidebar: View {
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
+    }
+
+    private var offlineBadge: some View {
+        Image(systemName: "wifi.slash")
+            .font(.system(size: 8, weight: .bold))
+            .foregroundStyle(palette.onAccent)
+            .frame(width: 16, height: 16)
+            .background(palette.accent, in: Circle())
+            .offset(x: 3, y: 3)
+            .accessibilityLabel("Offline")
     }
 
     @ViewBuilder

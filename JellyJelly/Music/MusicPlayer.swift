@@ -131,18 +131,27 @@ final class MusicPlayer {
     var bookPosition: Double { (book?.offset(of: index) ?? 0) + position }
     var currentChapter: BookChapter? { book?.chapter(at: bookPosition) }
 
-    private var nextIndex: Int? {
-        if index + 1 < entries.count {
-            return index + 1
-        }
-        return repeatMode == .all && !entries.isEmpty ? 0 : nil
-    }
+    private var nextIndex: Int? { neighbor(by: 1) }
 
-    private var previousIndex: Int? {
-        if index > 0 {
-            return index - 1
+    private var previousIndex: Int? { neighbor(by: -1) }
+
+    /// The closest entry in a direction that can play, wrapping around when repeating everything. Songs that
+    /// aren't downloaded are skipped while the server can't be reached.
+    private func neighbor(by direction: Int) -> Int? {
+        var candidate = index
+        for _ in entries.indices {
+            candidate += direction
+            if !entries.indices.contains(candidate) {
+                guard repeatMode == .all else {
+                    return nil
+                }
+                candidate = direction > 0 ? 0 : entries.count - 1
+            }
+            if app.isAvailable(entries[candidate].item) {
+                return candidate
+            }
         }
-        return repeatMode == .all && !entries.isEmpty ? entries.count - 1 : nil
+        return nil
     }
 
     @ObservationIgnored private unowned let app: AppModel

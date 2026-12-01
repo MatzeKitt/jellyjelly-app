@@ -4,6 +4,7 @@ import AppKit
 import UIKit
 #endif
 import Foundation
+import Network
 import Observation
 
 enum SidebarSection: Hashable {
@@ -164,11 +165,18 @@ final class AppModel {
     var errorMessage: String?
     /// Bumped whenever content should be reloaded from the server.
     var refreshGeneration = 0
+    /// Whether the server can't be reached. Pages then show what they showed before, limited to the downloads.
+    private(set) var isOffline = false
+
+    @ObservationIgnored private var reconnectTask: Task<Void, Never>?
+    @ObservationIgnored private var pathMonitor: NWPathMonitor?
 
     private var changeSequence = 0
 
     // MARK: - Session
 
+    /// Opens the main window right away with the saved session, while asking the server whether it's there.
+    /// Without an answer within a few seconds, pages show what was saved, and the downloads play.
     func restoreSession() async {
         let defaults = UserDefaults.standard
         guard let server = defaults.string(forKey: "serverURL"),
@@ -180,23 +188,25 @@ final class AppModel {
             return
         }
         let client = JellyfinClient(serverURL: url, token: token, userId: userId)
-        do {
-            let user = try await client.currentUser()
-            await finishSignIn(client: client, user: user)
-        } catch APIError.http(401, _) {
-            phase = .signedOut
-        } catch {
-            // Offline or temporarily unreachable: keep the session and let screens retry.
-            self.client = client
-            self.user = UserDto(id: userId, name: defaults.string(forKey: "userName"))
-            downloads.activate(client: client, userId: userId)
-            phase = .signedIn
-            if downloads.hasCompleted {
-                section = .downloads
-                errorMessage = String(localized: "The server can't be reached right now. Your downloads are available offline.")
-            } else {
-                errorMessage = error.localizedDescription
+        let probe = client.checkReachability(blocking: true)
+        connect(client)
+        user = UserDto(id: userId, name: defaults.string(forKey: "userName"), primaryImageTag: defaults.string(forKey: "userImageTag"))
+        serverName = defaults.string(forKey: "serverName")
+        serverVersion = defaults.string(forKey: "serverVersion")
+        downloads.activate(client: client, userId: userId)
+        phase = .signedIn
+        if let info = await probe.value {
+            rememberServer(info)
+            guard await verifyUser(client) else {
+                return
             }
+            await client.reportCapabilities()
+        }
+        await loadLibraries()
+        await music.restore()
+        if client.isOffline, libraries.isEmpty, musicLibraries.isEmpty, audiobookLibraries.isEmpty, downloads.hasCompleted {
+            // Nothing was saved to browse yet, but the downloads play.
+            section = .downloads
         }
     }
 
@@ -207,19 +217,18 @@ final class AppModel {
         let defaults = UserDefaults.standard
         defaults.set(serverURL.absoluteString, forKey: "serverURL")
         defaults.set(user.id, forKey: "userId")
-        defaults.set(user.name, forKey: "userName")
         Keychain.set(token, for: "token:\(user.id)")
+        rememberUser(user)
         let client = JellyfinClient(serverURL: serverURL, token: token, userId: user.id)
         await finishSignIn(client: client, user: user)
     }
 
     private func finishSignIn(client: JellyfinClient, user: UserDto) async {
-        self.client = client
+        connect(client)
         self.user = user
         downloads.activate(client: client, userId: user.id)
         if let info = try? await client.publicSystemInfo() {
-            serverName = info.serverName
-            serverVersion = info.version
+            rememberServer(info)
         }
         phase = .signedIn
         await client.reportCapabilities()
@@ -227,7 +236,146 @@ final class AppModel {
         await music.restore()
     }
 
+    /// Checks that the saved session is still valid, and signs out if the server rejects it.
+    private func verifyUser(_ client: JellyfinClient) async -> Bool {
+        do {
+            let user = try await client.currentUser()
+            self.user = user
+            rememberUser(user)
+        } catch APIError.http(401, _) {
+            await signOut()
+            return false
+        } catch {
+            // Checked again once the server can be reached.
+        }
+        return true
+    }
+
+    /// Keeps the name and picture of the user, which the sidebar shows while the server can't be reached.
+    private func rememberUser(_ user: UserDto) {
+        let defaults = UserDefaults.standard
+        defaults.set(user.name, forKey: "userName")
+        defaults.set(user.primaryImageTag, forKey: "userImageTag")
+    }
+
+    private func rememberServer(_ info: PublicSystemInfo) {
+        serverName = info.serverName
+        serverVersion = info.version
+        let defaults = UserDefaults.standard
+        defaults.set(info.serverName, forKey: "serverName")
+        defaults.set(info.version, forKey: "serverVersion")
+    }
+
+    // MARK: - Connection
+
+    /// Makes a client the session's one and follows whether its server can be reached.
+    private func connect(_ client: JellyfinClient) {
+        self.client = client
+        isOffline = false
+        client.cache?.prune()
+        client.onReachabilityChange = { [weak self, weak client] offline in
+            Task { @MainActor in
+                guard let self, let client, self.client === client else {
+                    return
+                }
+                self.reachabilityChanged(offline: offline)
+            }
+        }
+        client.offlineLibrary = { [weak self] in
+            self?.offlineLibrary ?? OfflineLibrary()
+        }
+        watchNetwork()
+    }
+
+    /// The downloads, standing in for the server while it can't be reached.
+    var offlineLibrary: OfflineLibrary {
+        OfflineLibrary(
+            downloads: downloads.completedItems,
+            libraryIds: Set((libraries + musicLibraries + audiobookLibraries).map(\.id)),
+            youTubeLibraryIds: Set(youTubeLibraries.map(\.id)),
+            channelIds: channelIds
+        )
+    }
+
+    private func reachabilityChanged(offline: Bool) {
+        guard let client, offline == client.isOffline, offline != isOffline else {
+            return
+        }
+        isOffline = offline
+        // Pages reload: offline from what was saved, limited to the downloads; online from the server again.
+        refreshGeneration += 1
+        if offline {
+            startReconnecting()
+        } else {
+            reconnected()
+        }
+    }
+
+    /// Asks the server again and again while it can't be reached, less often the longer it stays away.
+    private func startReconnecting() {
+        guard reconnectTask == nil else {
+            return
+        }
+        reconnectTask = Task { [weak self] in
+            var delay = 5.0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(delay))
+                guard let self, self.isOffline, let client = self.client, !Task.isCancelled else {
+                    return
+                }
+                _ = await client.checkReachability().value
+                delay = min(delay * 2, 60)
+            }
+        }
+    }
+
+    /// Asks the server right away, e.g. after the user asked to try again.
+    func reconnect() {
+        client?.checkReachability()
+    }
+
+    /// Asks the server as soon as the Mac or device joins a network, instead of waiting for the next attempt.
+    private func watchNetwork() {
+        guard pathMonitor == nil else {
+            return
+        }
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] path in
+            guard path.status == .satisfied else {
+                return
+            }
+            Task { @MainActor in
+                if let self, self.isOffline {
+                    self.reconnect()
+                }
+            }
+        }
+        monitor.start(queue: DispatchQueue(label: "JellyJelly.PathMonitor", qos: .utility))
+        pathMonitor = monitor
+    }
+
+    private func reconnected() {
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        guard let client else {
+            return
+        }
+        Task {
+            if let info = try? await client.publicSystemInfo() {
+                rememberServer(info)
+            }
+            guard await verifyUser(client) else {
+                return
+            }
+            await client.reportCapabilities()
+            await loadLibraries()
+            downloads.reconnected()
+        }
+    }
+
     func signOut() async {
+        reconnectTask?.cancel()
+        reconnectTask = nil
         player?.close()
         // The saved queue belongs to this user.
         music.stop()
@@ -235,12 +383,15 @@ final class AppModel {
         downloads.deactivate()
         if let client {
             await client.logout()
+            client.onReachabilityChange = nil
+            client.cache?.removeAll()
         }
         if let userId = user?.id {
             Keychain.remove("token:\(userId)")
         }
         UserDefaults.standard.removeObject(forKey: "userId")
         client = nil
+        isOffline = false
         user = nil
         libraries = []
         channels = []
@@ -287,6 +438,8 @@ final class AppModel {
             if hasMusic {
                 await loadPlaylists()
             }
+        } catch APIError.offline {
+            // Nothing saved yet; the downloads still play.
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -307,7 +460,7 @@ final class AppModel {
         youTubeLibraries.contains { $0.id == id }
     }
 
-    private var channelIds: Set<String> = []
+    private(set) var channelIds: Set<String> = []
 
     func loadChannels() async {
         guard let client else {
@@ -460,6 +613,18 @@ final class AppModel {
 
     // MARK: - Downloads
 
+    /// Whether an item can play: always while the server can be reached, otherwise only when downloaded or
+    /// holding downloads.
+    func isAvailable(_ item: BaseItem) -> Bool {
+        guard isOffline else {
+            return true
+        }
+        if item.isDownloadable {
+            return downloads.offlineCopy(of: item.id) != nil
+        }
+        return offlineLibrary.isAvailable(item)
+    }
+
     /// Downloads a video or song right away; for series, seasons, channels, albums, and playlists, asks first.
     func download(_ item: BaseItem) {
         if item.isAudiobook {
@@ -521,6 +686,10 @@ final class AppModel {
     // MARK: - Playback
 
     func play(_ item: BaseItem, queue: [BaseItem] = [], mode: StartMode = .automatic) {
+        guard isAvailable(item) else {
+            errorMessage = String(localized: "“\(item.displayName)” isn't downloaded, so it can't play while the server can't be reached.")
+            return
+        }
         if item.isMusic {
             playMusic(item)
             return
