@@ -55,7 +55,12 @@ struct HomeView: View {
                 ForEach(latest, id: \.library.id) { entry in
                     Shelf(title: String(localized: "Recently Added"), subtitle: entry.library.displayName) {
                         ForEach(entry.items) { item in
-                            if entry.library.collectionType == "movies" || entry.library.collectionType == "tvshows" {
+                            if app.isYouTubeLibrary(entry.library.id) {
+                                // Single videos: the thumbnail plays, continuing with the older ones.
+                                LandscapeCard(item: item) {
+                                    play(item, in: entry.items)
+                                }
+                            } else if entry.library.collectionType == "movies" || entry.library.collectionType == "tvshows" {
                                 PosterCard(item: item) { app.open(item) }
                             } else {
                                 LandscapeCard(item: item, width: 300) { app.open(item) }
@@ -94,6 +99,9 @@ struct HomeView: View {
                 continueWatching.removeAll { $0.id == change.itemId }
             }
             nextUp.apply(change)
+            for index in latest.indices {
+                latest[index].items.apply(change)
+            }
             if let change {
                 for index in audiobooks.indices {
                     audiobooks[index].apply(change.itemId, change.userData)
@@ -122,7 +130,9 @@ struct HomeView: View {
 
         var shelves: [(BaseItem, [BaseItem])] = []
         for library in app.libraries where !(hideYouTube && app.isYouTubeLibrary(library.id)) {
-            if let items = try? await client.latest(parentId: library.id, limit: 20), !items.isEmpty {
+            // Videos of a YouTube library show up one by one instead of as their channels.
+            let groupItems = !app.isYouTubeLibrary(library.id)
+            if let items = try? await client.latest(parentId: library.id, limit: 20, groupItems: groupItems), !items.isEmpty {
                 shelves.append((library, items))
             }
         }
@@ -131,6 +141,14 @@ struct HomeView: View {
             heroFallback = shelves.flatMap(\.1).filter { client.backdropURL($0) != nil }
         }
         loaded = true
+    }
+
+    private func play(_ item: BaseItem, in items: [BaseItem]) {
+        guard let index = items.firstIndex(where: { $0.id == item.id }) else {
+            app.play(item)
+            return
+        }
+        app.play(item, queue: Array(items[(index + 1)...]))
     }
 }
 

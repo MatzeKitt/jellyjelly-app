@@ -479,12 +479,14 @@ final class JellyfinClient: @unchecked Sendable {
         ]) { _ in [] }.items
     }
 
-    func latest(parentId: String, limit: Int = 20) async throws -> [BaseItem] {
+    /// - Parameter groupItems: Whether episodes are grouped into their series; YouTube libraries list single videos.
+    func latest(parentId: String, limit: Int = 20, groupItems: Bool = true) async throws -> [BaseItem] {
         do {
             let (data, isSaved) = try await fetch("/Items/Latest", query: [
                 userQuery,
                 URLQueryItem(name: "parentId", value: parentId),
                 URLQueryItem(name: "limit", value: String(limit)),
+                URLQueryItem(name: "groupItems", value: groupItems ? nil : "false"),
                 URLQueryItem(name: "fields", value: Self.standardFields.joined(separator: ",")),
                 URLQueryItem(name: "enableUserData", value: "true"),
             ])
