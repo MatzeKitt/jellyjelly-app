@@ -51,7 +51,27 @@ extension AppModel {
                     errorMessage = String(localized: "Nothing in “\(item.displayName)” is downloaded, so it can't play while the server can't be reached.")
                     return
                 }
-                music.play(songs, shuffle: shuffle)
+                music.play(songs, shuffle: shuffle, from: item)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    /// Plays an album or playlist from the song it was left at, or continues it if it's still the queue.
+    func continueMusic(_ entry: MusicContinueList.Entry) {
+        if music.sourceId == entry.id, music.current != nil {
+            music.play()
+            return
+        }
+        Task {
+            do {
+                let songs = try await songs(of: entry.item)
+                guard !songs.isEmpty || !isOffline else {
+                    errorMessage = String(localized: "Nothing in “\(entry.item.displayName)” is downloaded, so it can't play while the server can't be reached.")
+                    return
+                }
+                music.play(songs, startingAt: songs.firstIndex { $0.id == entry.songId }, shuffle: false, from: entry.item)
             } catch {
                 errorMessage = error.localizedDescription
             }
@@ -161,6 +181,7 @@ extension AppModel {
             do {
                 try await client.deleteItem(playlist.id)
                 musicPlaylists.removeAll { $0.id == playlist.id }
+                music.continueList.remove(playlist.id)
                 if case let .item(shown)? = path.last, shown.id == playlist.id {
                     goBack()
                 }

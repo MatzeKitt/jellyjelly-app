@@ -6,6 +6,8 @@ import SwiftUI
 struct BookCard: View {
     var book: Audiobook
     var width: CGFloat = 170
+    /// Clicking the cover; opens the book by default.
+    var action: (() -> Void)?
 
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
@@ -15,7 +17,11 @@ struct BookCard: View {
         VStack(alignment: .leading, spacing: 8) {
             ZStack(alignment: .bottomTrailing) {
                 Button {
-                    app.openAudiobook(book.item)
+                    if let action {
+                        action()
+                    } else {
+                        app.openAudiobook(book.item)
+                    }
                 } label: {
                     CoverArt(url: app.coverURL(of: book, width: Int(width * 2)), cornerRadius: Metrics.cardCorner, systemImage: "book.closed.fill")
                         .overlay(alignment: .bottom) {

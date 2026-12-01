@@ -34,6 +34,44 @@ extension AppModel {
         return Audiobook.books(from: files, folders: folders)
     }
 
+    /// Started, unfinished books from all audiobook libraries, the one listened to last first. Looks at the
+    /// files played last, so it doesn't need to load whole libraries.
+    func audiobooksInProgress(limit: Int = 12) async -> [Audiobook] {
+        guard let client, hasAudiobooks else {
+            return []
+        }
+        var query = ItemQuery()
+        query.includeItemTypes = [ItemType.audioBook]
+        query.sortBy = ["DatePlayed"]
+        query.sortOrder = ["Descending"]
+        query.fields = ["ParentId", "SortName"]
+        query.limit = 60
+        query.enableTotalRecordCount = false
+        guard let files = try? await client.items(query).items else {
+            return []
+        }
+        var keys = Set<String>()
+        let seeds = files.filter { $0.userData?.lastPlayedDate != nil && keys.insert(Audiobook.groupKey($0)).inserted }.prefix(limit)
+        let books = await withTaskGroup(of: (Int, Audiobook?).self) { group in
+            for (index, seed) in seeds.enumerated() {
+                group.addTask { @MainActor in
+                    let book = (try? await self.fetchAudiobook(seed)) ?? self.offlineAudiobook(for: seed)
+                    return (index, book)
+                }
+            }
+            var found: [(Int, Audiobook)] = []
+            for await (index, book) in group {
+                if let book {
+                    found.append((index, book))
+                }
+            }
+            return found.sorted { $0.0 < $1.0 }.map(\.1)
+        }
+        return books
+            .filter { !$0.isFinished && ($0.progress != nil || $0.isStarted) }
+            .sorted { ($0.lastPlayedDate ?? .distantPast) > ($1.lastPlayedDate ?? .distantPast) }
+    }
+
     private func items(withIds ids: [String]) async -> [String: BaseItem] {
         guard let client else {
             return [:]

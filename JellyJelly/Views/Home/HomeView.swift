@@ -6,10 +6,18 @@ struct HomeView: View {
 
     @State private var feed = FeedModel(pageSize: 24)
     @State private var continueWatching: [BaseItem] = []
+    @State private var audiobooks: [Audiobook] = []
     @State private var nextUp: [BaseItem] = []
     @State private var latest: [(library: BaseItem, items: [BaseItem])] = []
     @State private var heroFallback: [BaseItem] = []
     @State private var loaded = false
+
+    /// Everything started and not finished: videos, audiobooks, and albums and playlists, the one played last first.
+    private var continueEntries: [ContinueEntry] {
+        let music = app.hasMusic ? app.music.continueList.entries.map(ContinueEntry.music) : []
+        let entries = continueWatching.map(ContinueEntry.video) + audiobooks.filter { !$0.isFinished }.map(ContinueEntry.book) + music
+        return entries.sorted { $0.date > $1.date }
+    }
 
     private var heroItems: [BaseItem] {
         let fromFeed = feed.items.filter { !$0.isPlayed }.prefix(6)
@@ -25,14 +33,9 @@ struct HomeView: View {
                     Color.clear.frame(height: 60)
                 }
 
-                if !continueWatching.isEmpty {
-                    Shelf(title: String(localized: "Continue Watching")) {
-                        ForEach(continueWatching) { item in
-                            LandscapeCard(item: item) {
-                                app.play(item)
-                            }
-                        }
-                    }
+                let continuing = continueEntries
+                if !continuing.isEmpty {
+                    ContinueShelf(entries: continuing)
                 }
 
                 if app.hasYouTube {
@@ -61,7 +64,7 @@ struct HomeView: View {
                     }
                 }
 
-                if loaded && heroItems.isEmpty && continueWatching.isEmpty && feed.items.isEmpty && nextUp.isEmpty && latest.isEmpty {
+                if loaded && heroItems.isEmpty && continuing.isEmpty && feed.items.isEmpty && nextUp.isEmpty && latest.isEmpty {
                     if app.isOffline {
                         EmptyStateView(systemImage: "wifi.slash", title: String(localized: "The server can't be reached"),
                                        message: String(localized: "There's nothing saved for this page yet. Everything you downloaded is in Downloads."))
@@ -91,6 +94,11 @@ struct HomeView: View {
                 continueWatching.removeAll { $0.id == change.itemId }
             }
             nextUp.apply(change)
+            if let change {
+                for index in audiobooks.indices {
+                    audiobooks[index].apply(change.itemId, change.userData)
+                }
+            }
         }
     }
 
@@ -104,10 +112,12 @@ struct HomeView: View {
         async let feedLoad: Void = feed.reload(app, keepCount: loaded)
         async let resume = client.resumeItems(limit: 20)
         async let upNext = client.nextUp(limit: 24)
+        async let books = app.audiobooksInProgress()
 
         let hideYouTube = app.settings.hideYouTubeFromShelves
         nextUp = ((try? await upNext) ?? []).filter { !(hideYouTube && app.isYouTube($0)) }
         continueWatching = (try? await resume) ?? []
+        audiobooks = await books
         await feedLoad
 
         var shelves: [(BaseItem, [BaseItem])] = []
@@ -121,6 +131,71 @@ struct HomeView: View {
             heroFallback = shelves.flatMap(\.1).filter { client.backdropURL($0) != nil }
         }
         loaded = true
+    }
+}
+
+// MARK: - Continue
+
+/// Something started and not finished.
+private enum ContinueEntry: Identifiable {
+    case video(BaseItem)
+    case book(Audiobook)
+    case music(MusicContinueList.Entry)
+
+    var id: String {
+        switch self {
+        case let .video(item): "video-" + item.id
+        case let .book(book): "book-" + book.id
+        case let .music(entry): "music-" + entry.id
+        }
+    }
+
+    var date: Date {
+        switch self {
+        case let .video(item): item.userData?.lastPlayedDate ?? .distantPast
+        case let .book(book): book.lastPlayedDate ?? .distantPast
+        case let .music(entry): entry.date
+        }
+    }
+}
+
+/// Videos, audiobooks, and albums and playlists to continue, in one row. Clicking one continues it where
+/// it was left; the square covers are as high as the video thumbnails.
+private struct ContinueShelf: View {
+    var entries: [ContinueEntry]
+
+    @Environment(AppModel.self) private var app
+
+    private let videoWidth: CGFloat = 320
+    private var coverSize: CGFloat { videoWidth * 9 / 16 }
+
+    var body: some View {
+        Shelf(title: String(localized: "Continue")) {
+            ForEach(entries) { entry in
+                switch entry {
+                case let .video(item):
+                    LandscapeCard(item: item, width: videoWidth) {
+                        app.play(item)
+                    }
+                case let .book(book):
+                    BookCard(book: book, width: coverSize) {
+                        app.playAudiobook(book.item)
+                    }
+                case let .music(entry):
+                    MusicCard(item: entry.item, width: coverSize, subtitle: subtitle(of: entry),
+                              action: { app.continueMusic(entry) }, playAction: { app.continueMusic(entry) },
+                              extraMenu: AnyView(Button {
+                                  app.music.continueList.remove(entry.id)
+                              } label: {
+                                  Label("Remove from Continue", systemImage: "xmark.circle")
+                              }))
+                }
+            }
+        }
+    }
+
+    private func subtitle(of entry: MusicContinueList.Entry) -> String? {
+        entry.songName.map { String(localized: "Continues with “\($0)”") }
     }
 }
 

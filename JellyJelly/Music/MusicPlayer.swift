@@ -108,6 +108,8 @@ final class MusicPlayer {
     /// The playback speed of audiobooks. Music always plays at its own speed.
     private(set) var rate: Double
     private(set) var sleepTimer: SleepTimer?
+    /// Albums and playlists to continue.
+    let continueList = MusicContinueList()
     var volume: Double {
         didSet {
             player.volume = Float(volume / 100)
@@ -158,6 +160,10 @@ final class MusicPlayer {
     @ObservationIgnored private let player = AVQueuePlayer()
     /// The queue in the order it was started in, to return to when shuffle is turned off.
     @ObservationIgnored private var unshuffled: [Entry]?
+    /// The album or playlist the queue was started from, with its songs, so it can be continued later.
+    @ObservationIgnored private var source: (item: BaseItem, songIds: Set<String>)?
+    /// The album or playlist the queue was started from.
+    var sourceId: String? { source?.item.id }
     @ObservationIgnored private var currentTrack: ResolvedTrack?
     @ObservationIgnored private var currentItem: AVPlayerItem?
     @ObservationIgnored private var currentObservation: NSKeyValueObservation?
@@ -221,7 +227,8 @@ final class MusicPlayer {
     /// - Parameters:
     ///   - start: The song to start with; `nil` starts at the top, or anywhere when shuffling.
     ///   - shuffle: Whether to shuffle the songs; `nil` keeps the current shuffle mode.
-    func play(_ items: [BaseItem], startingAt start: Int? = nil, shuffle: Bool? = nil) {
+    ///   - source: The album or playlist the songs are, to continue it from Home until it was played to the end.
+    func play(_ items: [BaseItem], startingAt start: Int? = nil, shuffle: Bool? = nil, from source: BaseItem? = nil) {
         let songs = items.filter(\.isAudio)
         guard !songs.isEmpty else {
             return
@@ -229,6 +236,7 @@ final class MusicPlayer {
         // The book's file reports its position while it's still a book's.
         finishReport()
         leaveBook()
+        self.source = source.flatMap { $0.isAlbum || $0.isPlaylist ? ($0, Set(songs.map(\.id))) : nil }
         var list = songs.map { Entry(item: $0) }
         var startIndex = min(max(start ?? 0, 0), list.count - 1)
         let shuffling = shuffle ?? isShuffled
@@ -285,6 +293,7 @@ final class MusicPlayer {
         }
         finishReport()
         self.book = book
+        source = nil
         unshuffled = nil
         isShuffled = false
         applyRepeatMode(.off)
@@ -650,6 +659,7 @@ final class MusicPlayer {
         currentTrack = nil
         entries = []
         unshuffled = nil
+        source = nil
         index = 0
         position = 0
         duration = 0
@@ -700,6 +710,7 @@ final class MusicPlayer {
         let generation = generation
         let entry = entries[target]
         index = target
+        recordSource()
         position = startAt
         duration = entry.item.duration ?? 0
         isPlaying = autoplay
@@ -961,6 +972,7 @@ final class MusicPlayer {
         generation += 1
         self.prepared = nil
         index = target
+        recordSource()
         currentTrack = prepared.track
         currentItem = item
         currentObservation = preparedObservation
@@ -989,6 +1001,9 @@ final class MusicPlayer {
             setSleepTimer(nil)
             isPlaying = false
             finishReport(completed: true)
+            if nextIndex == nil {
+                sourceFinished()
+            }
             load(at: nextIndex ?? endIndex, autoplay: false)
             return
         }
@@ -1008,8 +1023,25 @@ final class MusicPlayer {
         if let next = nextIndex {
             load(at: next, autoplay: true)
         } else {
+            sourceFinished()
             load(at: endIndex, autoplay: false)
         }
+    }
+
+    /// Notes the song the album or playlist of the queue is at. Songs queued in addition don't count.
+    private func recordSource() {
+        guard let source, let song = current, source.songIds.contains(song.id) else {
+            return
+        }
+        continueList.record(source.item, song: song)
+    }
+
+    /// The queue played to its end, so its album or playlist no longer needs continuing.
+    private func sourceFinished() {
+        if let source {
+            continueList.remove(source.item.id)
+        }
+        source = nil
     }
 
     /// Where playback waits once the queue ended: on the last song, ready to play it again, or at the start
@@ -1147,7 +1179,7 @@ final class MusicPlayer {
     private func saveQueue() {
         let defaults = UserDefaults.standard
         guard !entries.isEmpty else {
-            ["musicQueue", "musicQueueIndex", "musicPosition", "musicUnshuffledQueue", "musicBook"].forEach(defaults.removeObject)
+            ["musicQueue", "musicQueueIndex", "musicPosition", "musicUnshuffledQueue", "musicBook", "musicSource", "musicSourceSongs"].forEach(defaults.removeObject)
             return
         }
         if let book {
@@ -1166,6 +1198,13 @@ final class MusicPlayer {
         defaults.set(index - lower, forKey: "musicQueueIndex")
         defaults.set(position, forKey: "musicPosition")
         defaults.set(repeatMode.rawValue, forKey: "musicRepeat")
+        if let source {
+            defaults.set(try? JSONEncoder().encode(source.item), forKey: "musicSource")
+            defaults.set(saved.map(\.item.id).filter(source.songIds.contains), forKey: "musicSourceSongs")
+        } else {
+            defaults.removeObject(forKey: "musicSource")
+            defaults.removeObject(forKey: "musicSourceSongs")
+        }
         if let unshuffled {
             let ids = Set(saved.map(\.id))
             defaults.set(unshuffled.filter { ids.contains($0.id) }.map(\.item.id), forKey: "musicUnshuffledQueue")
@@ -1209,6 +1248,9 @@ final class MusicPlayer {
             var pool = list
             unshuffled = original.compactMap { id in pool.firstIndex { $0.item.id == id }.map { pool.remove(at: $0) } }
             isShuffled = true
+        }
+        if let data = defaults.data(forKey: "musicSource"), let item = try? JSONDecoder().decode(BaseItem.self, from: data) {
+            source = (item, Set(defaults.stringArray(forKey: "musicSourceSongs") ?? []))
         }
         loadLyrics(for: list[index].item)
     }

@@ -19,7 +19,7 @@ struct AlbumView: View {
                 MusicHeader(kind: String(localized: "Album"), title: album.displayName, artworkURL: app.client?.coverURL(album, width: 800),
                             subtitle: AnyView(artistLink), details: details) {
                     Button {
-                        app.music.play(tracks, shuffle: false)
+                        app.music.play(tracks, shuffle: false, from: album)
                     } label: {
                         Label("Play", systemImage: "play.fill")
                     }
@@ -27,7 +27,7 @@ struct AlbumView: View {
                     .disabled(tracks.isEmpty)
 
                     Button {
-                        app.music.play(tracks, shuffle: true)
+                        app.music.play(tracks, shuffle: true, from: album)
                     } label: {
                         Label("Shuffle", systemImage: "shuffle")
                     }
@@ -60,7 +60,7 @@ struct AlbumView: View {
                 } else {
                     VStack(alignment: .leading, spacing: 12) {
                         AlbumTrackList(tracks: tracks, albumArtist: album.albumArtist) { index in
-                            app.music.play(tracks, startingAt: index)
+                            app.music.play(tracks, startingAt: index, from: album)
                         }
                         if let footer {
                             Text(footer)

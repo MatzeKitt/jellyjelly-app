@@ -75,6 +75,10 @@ struct MusicCard: View {
     var subtitle: String?
     /// Clicking the artwork; songs play, everything else opens.
     var action: (() -> Void)?
+    /// The play button on the artwork; plays the album, artist, or playlist from the start by default.
+    var playAction: (() -> Void)?
+    /// Actions added to the end of the context menu.
+    var extraMenu: AnyView?
 
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
@@ -99,7 +103,11 @@ struct MusicCard: View {
                 .buttonStyle(.plain)
                 if hovering, !item.isAudio {
                     CardPlayButton {
-                        app.playMusic(item)
+                        if let playAction {
+                            playAction()
+                        } else {
+                            app.playMusic(item)
+                        }
                     }
                     .padding(10)
                     .transition(.opacity.combined(with: .scale(scale: 0.8)))
@@ -123,7 +131,7 @@ struct MusicCard: View {
             }
             .frame(width: width, alignment: .leading)
         }
-        .itemContextMenu(item)
+        .itemContextMenu(item, extra: extraMenu)
     }
 
     private var defaultSubtitle: String? {
