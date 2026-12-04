@@ -7,6 +7,8 @@ struct PlayerView: View {
     @Environment(\.palette) private var palette
     #if os(iOS)
     @FocusState private var keyboardFocus: Bool
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     #elseif os(tvOS)
     @State private var chromeFocus: TVPlayerChrome.Control = .playPause
     #endif
@@ -123,8 +125,9 @@ struct PlayerView: View {
 
             if model.showStats {
                 StatsOverlay(model: model)
-                    .padding(.top, 78)
-                    .padding(.trailing, 24)
+                    .padding(.top, Self.statsTop)
+                    .padding(.bottom, Self.statsBottom)
+                    .padding(.horizontal, isCompact ? 16 : 24)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .transition(.opacity.combined(with: .move(edge: .trailing)))
             }
@@ -138,7 +141,7 @@ struct PlayerView: View {
                     .transition(.opacity.combined(with: .move(edge: .trailing)))
                 }
                 if let next = model.upNext {
-                    UpNextCard(item: next, remaining: model.remaining) {
+                    UpNextCard(item: next, remaining: model.remaining, compact: isCompact) {
                         model.playNext()
                     } onCancel: {
                         model.dismissUpNext()
@@ -146,14 +149,51 @@ struct PlayerView: View {
                     .transition(.opacity.combined(with: .move(edge: .trailing)))
                 }
             }
-            .padding(.trailing, 32)
-            .padding(.bottom, model.controlsVisible ? (Metrics.isTV ? 120 : 140) : 40)
+            .padding(.horizontal, isCompact ? 16 : 32)
+            .padding(.bottom, model.controlsVisible ? Self.bottomControlsHeight : 40)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             .animation(.spring(response: 0.35), value: model.activeSegment?.id)
             .animation(.spring(response: 0.35), value: model.upNext?.id)
             .animation(.easeInOut(duration: 0.25), value: model.controlsVisible)
         }
         .animation(.easeInOut(duration: 0.25), value: model.controlsVisible)
+    }
+
+    /// Whether the screen is too small for the overlays at their full size, like the iPhone's in either orientation.
+    private var isCompact: Bool {
+        #if os(iOS)
+        horizontalSizeClass == .compact || verticalSizeClass == .compact
+        #else
+        false
+        #endif
+    }
+
+    /// How far the overlays at the bottom keep above the screen's edge to stay clear of the visible controls.
+    private static var bottomControlsHeight: CGFloat {
+        #if os(iOS)
+        84
+        #elseif os(tvOS)
+        120
+        #else
+        140
+        #endif
+    }
+
+    /// The stats keep the top bar free and, on touch screens, the bottom bar with the button that hides them.
+    private static var statsTop: CGFloat {
+        #if os(iOS)
+        60
+        #else
+        78
+        #endif
+    }
+
+    private static var statsBottom: CGFloat {
+        #if os(iOS)
+        bottomControlsHeight
+        #else
+        0
+        #endif
     }
 
     #if os(iOS)
@@ -808,6 +848,8 @@ private struct SkipSegmentButton: View {
 private struct UpNextCard: View {
     var item: BaseItem
     var remaining: Double
+    /// Whether the screen is small, like the iPhone's, which gets a smaller thumbnail.
+    var compact = false
     var onPlay: () -> Void
     var onCancel: () -> Void
 
@@ -815,37 +857,72 @@ private struct UpNextCard: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        HStack(spacing: 14) {
-            RemoteImage(url: app.client?.thumbURL(item, width: 400))
-                .frame(width: 160, height: 90)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            VStack(alignment: .leading, spacing: 6) {
-                Text("UP NEXT · \(Int(remaining.rounded()))s")
-                    .font(.system(size: 10, weight: .heavy))
-                    .tracking(1)
-                    .foregroundStyle(palette.accent)
-                Text(item.displayName)
-                    .font(.system(size: 14, weight: .bold))
-                    .lineLimit(2)
-                    .frame(width: 220, alignment: .leading)
-                if let series = item.seriesName {
-                    Text(series)
-                        .font(.system(size: 12))
-                        .foregroundStyle(.white.opacity(0.6))
-                        .lineLimit(1)
+        // In one row when there's room, otherwise with the buttons below.
+        ViewThatFits(in: .horizontal) {
+            if compact {
+                // Low, so that it stays clear of the transport controls on a phone in landscape.
+                HStack(spacing: 12) {
+                    thumbnail
+                    details
+                    buttons
                 }
-                HStack(spacing: 8) {
-                    Button("Play Now", action: onPlay)
-                        .buttonStyle(AccentButtonStyle())
-                        .controlSize(.small)
-                    Button("Cancel", action: onCancel)
-                        .buttonStyle(AccentButtonStyle(prominent: false))
-                        .controlSize(.small)
+            } else {
+                HStack(spacing: 14) {
+                    thumbnail
+                    VStack(alignment: .leading, spacing: 6) {
+                        details
+                        buttons
+                    }
                 }
             }
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 12) {
+                    thumbnail
+                    details
+                }
+                buttons
+            }
         }
-        .padding(14)
+        .padding(compact ? 10 : 14)
         .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(0.12)))
+    }
+
+    private var thumbnail: some View {
+        RemoteImage(url: app.client?.thumbURL(item, width: compact ? 240 : 400))
+            .frame(width: compact ? 96 : 160, height: compact ? 54 : 90)
+            .clipShape(RoundedRectangle(cornerRadius: compact ? 6 : 8, style: .continuous))
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("UP NEXT · \(Int(remaining.rounded()))s")
+                .font(.system(size: 10, weight: .heavy))
+                .tracking(1)
+                .foregroundStyle(palette.accent)
+                .lineLimit(1)
+            Text(item.displayName)
+                .font(.system(size: 14, weight: .bold))
+                .lineLimit(2)
+                .frame(maxWidth: 220, alignment: .leading)
+            if let series = item.seriesName {
+                Text(series)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.white.opacity(0.6))
+                    .lineLimit(1)
+            }
+        }
+    }
+
+    private var buttons: some View {
+        HStack(spacing: 8) {
+            Button("Play Now", action: onPlay)
+                .buttonStyle(AccentButtonStyle())
+            Button("Cancel", action: onCancel)
+                .buttonStyle(AccentButtonStyle(prominent: false))
+        }
+        .lineLimit(1)
+        // The labels keep to one line; the card moves the buttons below when they don't fit beside the thumbnail.
+        .fixedSize()
     }
 }
