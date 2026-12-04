@@ -378,11 +378,13 @@ extension BaseItem {
     }
     var isPlayed: Bool { userData?.played ?? false }
     var isFavorite: Bool { userData?.isFavorite ?? false }
+    /// Also for a watched item: finishing it resets the position, so progress on it is a rewatch.
     var progress: Double? {
-        guard let pct = userData?.playedPercentage, pct > 0, !isPlayed else { return nil }
+        guard let pct = userData?.playedPercentage, pct > 0, resumePosition > 0 else { return nil }
         return min(max(pct / 100, 0), 1)
     }
-    var hasResumePosition: Bool { resumePosition > 5 && !isPlayed }
+    /// Also for a watched item that's being watched again, which keeps its watched state.
+    var hasResumePosition: Bool { resumePosition > 5 }
     var unplayedCount: Int { userData?.unplayedItemCount ?? 0 }
 
     /// The date a video was uploaded/released, falling back to when it was added.
