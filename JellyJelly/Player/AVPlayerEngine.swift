@@ -41,6 +41,11 @@ final class AVPlayerEngine: PlaybackEngine {
     private var trackInfo: [TrackInfo] = []
     private var lastBufferedAhead: Double = 0
     private var seeking = false
+    /// From loading until playback starts at the resume point. AVPlayer reports itself paused all this time,
+    /// which would show a play button instead of the loading indicator, so its state doesn't count yet.
+    private var isStarting = true
+    /// Pausing while it starts keeps the video paused once it's ready.
+    private var startsPaused = false
 
     private struct TrackInfo {
         var trackID: CMPersistentTrackID
@@ -112,6 +117,8 @@ final class AVPlayerEngine: PlaybackEngine {
     }
 
     func load(_ source: PlaybackSource) {
+        onEvent?(.paused(false))
+        onEvent?(.buffering(true, progress: nil))
         readAheadSeconds = Double(max(30, source.bufferAheadSeconds))
         startAt = source.startAt
         player.volume = Float(source.volume / 100)
@@ -239,11 +246,11 @@ final class AVPlayerEngine: PlaybackEngine {
                 player.seek(to: CMTime(seconds: startAt, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
                     DispatchQueue.main.async {
                         self?.seeking = false
-                        self?.player.playImmediately(atRate: self?.rate ?? 1)
+                        self?.finishStarting()
                     }
                 }
             } else {
-                player.playImmediately(atRate: rate)
+                finishStarting()
             }
         case .failed:
             onEvent?(.failed(item.error?.localizedDescription ?? String(localized: "AVPlayer could not open this file.")))
@@ -252,7 +259,19 @@ final class AVPlayerEngine: PlaybackEngine {
         }
     }
 
+    /// Plays from the resume point, unless paused while starting, and from then on reports AVPlayer's state.
+    private func finishStarting() {
+        isStarting = false
+        if !startsPaused {
+            player.playImmediately(atRate: rate)
+        }
+        timeControlChanged()
+    }
+
     private func timeControlChanged() {
+        guard !isStarting else {
+            return
+        }
         let waiting = player.timeControlStatus == .waitingToPlayAtSpecifiedRate
             && player.reasonForWaitingToPlay != .noItemToPlay
         if waiting != lastBufferingState {
@@ -314,10 +333,21 @@ final class AVPlayerEngine: PlaybackEngine {
     // MARK: - Controls
 
     func play() {
+        guard !isStarting else {
+            // Playing before the item is ready would start it at the beginning rather than at the resume point.
+            startsPaused = false
+            onEvent?(.paused(false))
+            return
+        }
         player.playImmediately(atRate: rate)
     }
 
     func pause() {
+        guard !isStarting else {
+            startsPaused = true
+            onEvent?(.paused(true))
+            return
+        }
         player.pause()
     }
 
