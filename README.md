@@ -49,7 +49,7 @@ Or open `JellyJelly.xcodeproj` in Xcode after running `xcodegen generate`.
 
 ## Installing and updating
 
-Download `JellyJelly-x.y.z.zip` from the [latest release](https://github.com/MatzeKitt/jellyjelly-app/releases/latest) and move `JellyJelly.app` to Applications. The app isn't notarized, so macOS blocks the first launch: open it once, then go to System Settings → Privacy & Security and click "Open Anyway".
+Download `JellyJelly-x.y.z.zip` from the [latest release](https://github.com/MatzeKitt/jellyjelly-app/releases/latest) and move `JellyJelly.app` to Applications. Releases are signed with Developer ID and notarized, so the app opens without a Gatekeeper warning. Releases before Developer ID signing were ad-hoc signed. For those, macOS blocks the first launch: open it once, then go to System Settings → Privacy & Security and click "Open Anyway".
 
 After that, JellyJelly updates itself with [Sparkle](https://sparkle-project.org). It checks for updates once a day, or whenever you choose JellyJelly → Check for Updates…. You can turn on automatic installation in Settings → Updates.
 
@@ -63,6 +63,26 @@ git push origin v1.2.3
 ```
 
 The [release workflow](.github/workflows/release.yml) uses the tag as the app version (`MARKETING_VERSION` and `CURRENT_PROJECT_VERSION`), so tags must look like `v1.2.3`. The release notes come from the tag message. A lightweight tag gets a list of commits since the previous tag instead. The workflow publishes the zipped app together with `appcast.xml`, the Sparkle feed the app reads from the latest release.
+
+The workflow signs the app with the Developer ID Application certificate and the hardened runtime. It exports the archive with [ExportOptions-DeveloperID.plist](Support/macOS/ExportOptions-DeveloperID.plist), which re-signs Sparkle's nested helpers, and then notarizes it and staples the ticket. The hardened runtime only loads libraries signed by the same team and doesn't allow code generated at runtime, so the app has two entitlements for libmpv: `com.apple.security.cs.disable-library-validation` to load it from Homebrew, and `com.apple.security.cs.allow-unsigned-executable-memory` for the LuaJIT that runs mpv's built-in scripts. Signing needs these repository secrets:
+
+| Secret | Content |
+| --- | --- |
+| `DEVELOPER_ID_P12` | The certificate and its private key as a `.p12`, base64-encoded |
+| `DEVELOPER_ID_P12_PASSWORD` | The `.p12`'s export password |
+| `NOTARY_KEY` | An App Store Connect API key (`.p8` file content), Developer role |
+| `NOTARY_KEY_ID` | That key's ID |
+| `NOTARY_ISSUER_ID` | The issuer ID shown above the team keys |
+
+```sh
+base64 -i DeveloperID.p12 | gh secret set DEVELOPER_ID_P12
+gh secret set DEVELOPER_ID_P12_PASSWORD
+gh secret set NOTARY_KEY < AuthKey_XXXXXXXXXX.p8
+gh secret set NOTARY_KEY_ID
+gh secret set NOTARY_ISSUER_ID
+```
+
+The API key is created in App Store Connect under Users and Access → Integrations → Team Keys. `gh secret set` without input asks for the value.
 
 Updates are signed with an EdDSA key. The public key is `SUPublicEDKey` in `Info.plist`. The private key lives in the login keychain under the account `jellyjelly` and in the `SPARKLE_PRIVATE_KEY` repository secret. To set the secret from the keychain, run this after a build has resolved the Sparkle package:
 
