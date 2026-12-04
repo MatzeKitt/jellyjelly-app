@@ -12,9 +12,14 @@ struct LibraryBrowseView: View {
                     .padding(.horizontal, -Metrics.pagePadding)
 
                 group {
-                    row(String(localized: "Search"), systemImage: "magnifyingglass", section: .search)
+                    // The TV has a tab for search.
+                    if !Metrics.isTV {
+                        row(String(localized: "Search"), systemImage: "magnifyingglass", section: .search)
+                    }
                     row(String(localized: "Favorites"), systemImage: "heart.fill", section: .favorites)
-                    row(String(localized: "Downloads"), systemImage: "arrow.down.circle.fill", section: .downloads)
+                    if PlaybackSupport.hasDownloads {
+                        row(String(localized: "Downloads"), systemImage: "arrow.down.circle.fill", section: .downloads)
+                    }
                 }
 
                 if !app.libraries.isEmpty || app.audiobookLibraries.count > 1 {
@@ -55,6 +60,8 @@ struct LibraryBrowseView: View {
             VStack(spacing: 0) {
                 content()
             }
+            // Keeps a focused row's highlight inside the group's corners.
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .background(palette.surface.opacity(0.55), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.06)))
         }
@@ -82,7 +89,7 @@ struct LibraryBrowseView: View {
             .frame(height: 50)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.groupRow)
     }
 }
 
@@ -108,7 +115,7 @@ struct CompactMusicSections: View {
                                 .frame(height: 34)
                                 .background(selected ? palette.accent : palette.surface.opacity(0.8), in: Capsule())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.appPlain)
                     }
                 }
                 .padding(.horizontal, Metrics.pagePadding)

@@ -188,7 +188,7 @@ private struct DownloadRow: View {
                 .frame(width: artworkSize.width, height: artworkSize.height)
                 .clipShape(RoundedRectangle(cornerRadius: item.isAudioFile ? 6 : 10, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.appPlain)
             .disabled(status != .completed)
 
             VStack(alignment: .leading, spacing: 5) {
@@ -211,7 +211,7 @@ private struct DownloadRow: View {
         .padding(10)
         .background(.white.opacity(hovering ? 0.06 : 0), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .contentShape(Rectangle())
-        .onHover { hovering = $0 }
+        .onHoverOrFocus { hovering = $0 }
         .itemContextMenu(item)
     }
 

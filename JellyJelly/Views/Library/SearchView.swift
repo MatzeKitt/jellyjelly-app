@@ -22,8 +22,7 @@ struct SearchView: View {
                         Image(systemName: "magnifyingglass")
                             .font(.system(size: 18, weight: .semibold))
                             .foregroundStyle(palette.accent)
-                        TextField(app.hasMusic ? "Videos, channels, movies, shows, music…" : "Videos, channels, movies, shows…", text: $query)
-                            .textFieldStyle(.plain)
+                        PlainTextField(app.hasMusic ? "Videos, channels, movies, shows, music…" : "Videos, channels, movies, shows…", text: $query)
                             .font(.system(size: 20, weight: .medium))
                             .focused($focused)
                         if searching {
@@ -35,7 +34,7 @@ struct SearchView: View {
                                 Image(systemName: "xmark.circle.fill")
                                     .foregroundStyle(palette.tertiaryText)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.appPlain)
                         }
                     }
                     .padding(.horizontal, 18)

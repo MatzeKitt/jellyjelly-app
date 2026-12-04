@@ -47,6 +47,8 @@ struct ClientIdentity: Sendable {
         }
         #if os(macOS)
         let name = Host.current().localizedName ?? "Mac"
+        #elseif os(tvOS)
+        let name = "Apple TV"
         #else
         let name = deviceModel
         #endif

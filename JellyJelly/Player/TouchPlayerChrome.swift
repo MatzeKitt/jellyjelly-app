@@ -113,7 +113,7 @@ struct TouchPlayerChrome: View {
                 .frame(width: size * 1.8, height: size * 1.8)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.appPlain)
         .accessibilityLabel(label)
     }
 

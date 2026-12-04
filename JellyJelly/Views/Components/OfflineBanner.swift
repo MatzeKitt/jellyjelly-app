@@ -18,7 +18,7 @@ struct OfflineBanner: View {
                 .background(.ultraThinMaterial, in: Capsule())
                 .overlay(Capsule().strokeBorder(palette.hairline))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.appPlain)
         .accessibilityHint("Tries to reach the server again")
     }
 }

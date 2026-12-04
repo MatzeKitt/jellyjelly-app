@@ -4,6 +4,7 @@ options:
   deploymentTarget:
     macOS: "26.0"
     iOS: "26.2"
+    tvOS: "26.2"
   createIntermediateGroups: true
   xcodeVersion: "27.1"
 settings:
@@ -71,3 +72,28 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         SUPPORTS_MACCATALYST: NO
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+  JellyJelly tvOS:
+    type: application
+    platform: tvOS
+    sources:
+      - path: JellyJelly
+        excludes:
+          - "Vendor/**"
+          - "Player/MPV/**"
+          - "App/Updater.swift"
+          - "Resources/Info.plist"
+          - "Resources/JellyJelly.entitlements"
+          # tvOS takes its icon and Top Shelf image as layered brand assets instead.
+          - "AppIcon.icon"
+      - path: Support/iOS/PrivacyInfo.xcprivacy
+        buildPhase: resources
+      - path: Support/tvOS/Assets.xcassets
+    scheme: {}
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kittmedia.JellyJelly
+        PRODUCT_NAME: JellyJelly
+        INFOPLIST_FILE: Support/tvOS/Info.plist
+        TARGETED_DEVICE_FAMILY: "3"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor

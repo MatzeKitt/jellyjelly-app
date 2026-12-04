@@ -59,8 +59,8 @@ struct CardPlayButton: View {
                 .scaleEffect(hovering ? 1.1 : 1)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
+        .buttonStyle(.appPlain)
+        .onHoverOrFocus { hovering = $0 }
         .animation(.spring(response: 0.2), value: hovering)
         .help("Play")
     }
@@ -100,8 +100,9 @@ struct MusicCard: View {
                 } label: {
                     CoverArt(url: app.client?.coverURL(item, width: Int(width * 2)), cornerRadius: Metrics.cardCorner, systemImage: placeholderImage)
                 }
-                .buttonStyle(.plain)
-                if hovering, !item.isAudio {
+                .buttonStyle(.cardFace)
+                // The TV plays from the context menu, as a second button on the card would take the focus.
+                if hovering, !item.isAudio, !Metrics.isTV {
                     CardPlayButton {
                         if let playAction {
                             playAction()
@@ -131,7 +132,7 @@ struct MusicCard: View {
             }
             .frame(width: width, alignment: .leading)
         }
-        .itemContextMenu(item, extra: extraMenu)
+        .itemContextMenu(item, extra: extraMenu, play: playAction)
     }
 
     private var defaultSubtitle: String? {
@@ -164,10 +165,10 @@ struct ArtistCard: View {
                         .overlay {
                             Circle().strokeBorder(palette.accent, lineWidth: hovering ? 3 : 0)
                         }
-                        .scaleEffect(hovering ? 1.04 : 1)
+                        .scaleEffect(hovering ? (Metrics.isTV ? 1.08 : 1.04) : 1)
                 }
-                .buttonStyle(.plain)
-                if hovering {
+                .buttonStyle(.cardFace)
+                if hovering, !Metrics.isTV {
                     CardPlayButton(size: 36) {
                         app.playMusic(artist, shuffle: true)
                     }
@@ -175,7 +176,7 @@ struct ArtistCard: View {
                     .transition(.opacity.combined(with: .scale(scale: 0.8)))
                 }
             }
-            .onHover { hovering = $0 }
+            .onHoverOrFocus { hovering = $0 }
             .animation(.spring(response: 0.25), value: hovering)
             Text(artist.displayName)
                 .font(.system(size: 13, weight: .semibold))
@@ -212,8 +213,9 @@ struct TrackRow: View {
     private var hasLeadingColumn: Bool { number != nil || !showsArtwork }
 
     /// Touch screens can't hover, so their rows always show the menu and leave out hidden buttons.
+    /// The TV leaves them out too, as the row is a button of its own there, with the menu on a long press.
     private var isTouch: Bool {
-        #if os(iOS)
+        #if os(iOS) || os(tvOS)
         true
         #else
         false
@@ -221,18 +223,54 @@ struct TrackRow: View {
     }
 
     var body: some View {
+        #if os(tvOS)
+        Button(action: onPlay) {
+            row
+        }
+        .buttonStyle(TVRowButtonStyle())
+        .onHoverOrFocus { hovering = $0 }
+        .contextMenu {
+            menuItems
+        }
+        .playsOnPlayPause(onPlay)
+        #else
+        row
+            .onTapGesture(count: 2, perform: onPlay)
+            .onHoverOrFocus { hovering = $0 }
+            .contextMenu {
+                menuItems
+            }
+        #endif
+    }
+
+    @ViewBuilder
+    private var menuItems: some View {
+        MusicMenuItems(item: item, app: app)
+        if let extraMenu {
+            Divider()
+            extraMenu
+        }
+    }
+
+    private var row: some View {
         HStack(spacing: 14) {
             if hasLeadingColumn {
                 ZStack {
                     if hovering {
-                        Button(action: onPlay) {
+                        if Metrics.isTV {
                             Image(systemName: "play.fill")
                                 .font(.system(size: 12, weight: .bold))
                                 .foregroundStyle(palette.text)
-                                .frame(width: 28, height: 28)
-                                .contentShape(Rectangle())
+                        } else {
+                            Button(action: onPlay) {
+                                Image(systemName: "play.fill")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundStyle(palette.text)
+                                    .frame(width: 28, height: 28)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.appPlain)
                         }
-                        .buttonStyle(.plain)
                     } else if isCurrent {
                         NowPlayingIndicator(isPlaying: app.music.isPlaying)
                     } else if let number {
@@ -271,17 +309,25 @@ struct TrackRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             if showsAlbum, let album = item.album {
-                Button(album) {
+                CardTextButton {
                     app.open(item)
+                } label: {
+                    Text(album)
                 }
-                .buttonStyle(.plain)
                 .font(.system(size: 12))
                 .foregroundStyle(palette.secondaryText)
                 .lineLimit(1)
                 .frame(maxWidth: 260, alignment: .leading)
             }
 
-            if !isTouch || item.isFavorite {
+            if Metrics.isTV {
+                if item.isFavorite {
+                    Image(systemName: "heart.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(palette.accent)
+                        .frame(width: 24, height: 24)
+                }
+            } else if !isTouch || item.isFavorite {
                 Button {
                     app.toggleFavorite(item)
                 } label: {
@@ -291,7 +337,7 @@ struct TrackRow: View {
                         .frame(width: 24, height: 24)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.appPlain)
                 .opacity(item.isFavorite || hovering ? 1 : 0)
                 .help(item.isFavorite ? "Remove from Favorites" : "Add to Favorites")
             }
@@ -306,41 +352,30 @@ struct TrackRow: View {
                 .foregroundStyle(palette.tertiaryText)
                 .frame(width: 48, alignment: .trailing)
 
-            Menu {
-                MusicMenuItems(item: item, app: app)
-                if let extraMenu {
-                    Divider()
-                    extraMenu
+            if !Metrics.isTV {
+                Menu {
+                    menuItems
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(palette.secondaryText)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
                 }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(palette.secondaryText)
-                    .frame(width: 24, height: 24)
-                    .contentShape(Rectangle())
+                .menuStyle(.button)
+                .buttonStyle(.menuLabel)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .opacity(isTouch || hovering ? 1 : 0)
             }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .opacity(isTouch || hovering ? 1 : 0)
         }
         .padding(.horizontal, 12)
         .frame(height: showsArtwork ? 54 : 44)
         .background {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(isCurrent ? palette.accent.opacity(0.1) : .white.opacity(hovering ? 0.06 : 0))
+                .fill(isCurrent ? palette.accent.opacity(0.1) : .white.opacity(hovering ? (Metrics.isTV ? 0.14 : 0.06) : 0))
         }
         .contentShape(Rectangle())
-        .onTapGesture(count: 2, perform: onPlay)
-        .onHover { hovering = $0 }
-        .contextMenu {
-            MusicMenuItems(item: item, app: app)
-            if let extraMenu {
-                Divider()
-                extraMenu
-            }
-        }
     }
 }
 
@@ -383,6 +418,13 @@ struct MusicDownloadButton: View {
     @State private var confirmingRemoval = false
 
     var body: some View {
+        if PlaybackSupport.hasDownloads {
+            control
+        }
+    }
+
+    @ViewBuilder
+    private var control: some View {
         let statuses = songs.map { app.downloads.status(of: $0.id) }
         let completed = statuses.filter { $0 == .completed }.count
         let pending = statuses.contains { $0 == .queued || $0 == .downloading }

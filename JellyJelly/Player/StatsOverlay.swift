@@ -18,7 +18,7 @@ struct StatsOverlay: View {
                         .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(.white.opacity(0.6))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.appPlain)
             }
 
             BufferGraph(samples: model.bufferHistory, target: Double(AppSettings.shared.bufferAheadSeconds))
@@ -37,7 +37,7 @@ struct StatsOverlay: View {
         .frame(width: 400)
         .background(.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(0.1)))
-        .onHover { model.isInteractingWithControls = $0 }
+        .onHoverOrFocus { model.isInteractingWithControls = $0 }
     }
 
     private var sections: some View {
@@ -55,7 +55,7 @@ struct StatsOverlay: View {
                                 .frame(width: 104, alignment: .leading)
                             Text(row.value)
                                 .foregroundStyle(color(for: row.highlight))
-                                .textSelection(.enabled)
+                                .selectableText()
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         .font(.system(size: 11.5, weight: .medium).monospacedDigit())

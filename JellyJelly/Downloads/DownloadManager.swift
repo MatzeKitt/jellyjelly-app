@@ -163,6 +163,9 @@ final class DownloadManager {
     func activate(client: JellyfinClient, userId: String) {
         deactivate()
         self.client = client
+        guard PlaybackSupport.hasDownloads else {
+            return
+        }
         // Created on the first download, so a user without downloads leaves no empty folder behind.
         directoryURL = Self.baseDirectory.appending(path: userId, directoryHint: .isDirectory)
         loadRecords()
@@ -299,7 +302,7 @@ final class DownloadManager {
         while !FileManager.default.fileExists(atPath: url.path), url.pathComponents.count > 1 {
             url.deleteLastPathComponent()
         }
-        return try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
+        return Self.freeSpace(at: url)
     }
 
     // MARK: - Actions
@@ -611,9 +614,18 @@ final class DownloadManager {
         return container.isEmpty ? "mkv" : container.lowercased()
     }
 
+    /// Free space on the volume of `url`, counting what the system would clear for important data.
+    private static func freeSpace(at url: URL) -> Int64? {
+        #if os(tvOS)
+        (try? url.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity).map(Int64.init)
+        #else
+        try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
+        #endif
+    }
+
     private func checkFreeSpace(for bytes: Int64?, in directory: URL) throws {
         guard let bytes,
-              let available = try? directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
+              let available = Self.freeSpace(at: directory)
         else {
             return
         }

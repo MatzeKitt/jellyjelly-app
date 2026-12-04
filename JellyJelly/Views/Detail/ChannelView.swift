@@ -180,14 +180,14 @@ struct ChannelView: View {
         } label: {
             FilterChip(title: String(localized: "Unwatched"), systemImage: "eye.slash", active: unwatchedOnly)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.appPlain)
 
         Button {
             oldestFirst.toggle()
         } label: {
             FilterChip(title: oldestFirst ? String(localized: "Oldest First") : String(localized: "Newest First"), systemImage: "arrow.up.arrow.down", active: false)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.appPlain)
     }
 
     private func load(reset: Bool) async {

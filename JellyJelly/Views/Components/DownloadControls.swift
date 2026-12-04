@@ -9,6 +9,13 @@ struct DownloadButton: View {
     @State private var confirmingRemoval = false
 
     var body: some View {
+        if PlaybackSupport.hasDownloads {
+            control
+        }
+    }
+
+    @ViewBuilder
+    private var control: some View {
         let status = app.downloads.status(of: item.id)
         let progress = app.downloads.progress(of: item.id)
         button(status, progress: progress)
@@ -71,6 +78,13 @@ struct ContainerDownloadButton: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
+        if PlaybackSupport.hasDownloads {
+            control
+        }
+    }
+
+    @ViewBuilder
+    private var control: some View {
         let downloaded = app.downloads.records(in: container).count
         Button {
             app.download(container)

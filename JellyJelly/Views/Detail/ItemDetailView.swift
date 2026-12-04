@@ -89,7 +89,7 @@ struct ItemDetailView: View {
                             .font(.system(size: 16, weight: .semibold))
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.appPlain)
             } else if let logo = app.client?.logoURL(item) {
                 RemoteImage(url: logo, contentMode: .fit) { Color.clear }
                     .frame(maxWidth: 380, maxHeight: 110, alignment: .leading)

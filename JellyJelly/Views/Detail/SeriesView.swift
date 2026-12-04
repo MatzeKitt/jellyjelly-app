@@ -167,7 +167,7 @@ struct SeriesView: View {
                             .frame(height: 34)
                             .background(selectedSeason == season.id ? AnyShapeStyle(palette.accent) : AnyShapeStyle(.white.opacity(0.08)), in: Capsule())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.appPlain)
                         .itemContextMenu(season)
                     }
                 }
@@ -282,8 +282,8 @@ struct EpisodeRow: View {
             .background(.white.opacity(hovering ? 0.06 : 0), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
+        .buttonStyle(.appPlain)
+        .onHoverOrFocus { hovering = $0 }
         .itemContextMenu(episode)
     }
 }

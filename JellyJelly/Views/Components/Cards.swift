@@ -2,7 +2,9 @@ import SwiftUI
 
 // MARK: - Hover effect
 
-/// The tvOS-like focus lift: scale and an accent ring on hover.
+/// The tvOS-like focus lift: scale and an accent ring on hover, or on tvOS, on focus.
+///
+/// On tvOS, the button inside uses the `cardFace` style, which leaves the focus effect to this modifier.
 struct HoverLift: ViewModifier {
     var cornerRadius: CGFloat = Metrics.cardCorner
     var scale: CGFloat = 1.035
@@ -17,12 +19,14 @@ struct HoverLift: ViewModifier {
                 // Only the hovered card carries the ring, instead of every card drawing an invisible one.
                 if hovering {
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .strokeBorder(palette.accent.opacity(0.9), lineWidth: 2)
+                        .strokeBorder(palette.accent.opacity(0.9), lineWidth: Metrics.isTV ? 3 : 2)
                 }
             }
-            .scaleEffect(hovering ? scale : 1)
+            // The TV is watched from the couch, so focus has to stand out more than a hover.
+            .scaleEffect(hovering ? (Metrics.isTV ? 1 + (scale - 1) * 2.4 : scale) : 1)
+            .shadow(color: .black.opacity(Metrics.isTV && hovering ? 0.55 : 0), radius: 18, y: 10)
             .animation(.spring(response: 0.28, dampingFraction: 0.8), value: hovering)
-            .onHover { inside in
+            .onHoverOrFocus { inside in
                 hovering = inside
                 onHover?(inside)
             }
@@ -33,6 +37,164 @@ struct HoverLift: ViewModifier {
 extension View {
     func hoverLift(cornerRadius: CGFloat = Metrics.cardCorner, scale: CGFloat = 1.035, onHover: ((Bool) -> Void)? = nil) -> some View {
         modifier(HoverLift(cornerRadius: cornerRadius, scale: scale, onHover: onHover))
+    }
+}
+
+#if os(tvOS)
+/// The button of a card's artwork. tvOS would lift a plain button inside the card's clipping,
+/// so the card draws the focus effect with `hoverLift` instead.
+struct CardFaceButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.spring(response: 0.2), value: configuration.isPressed)
+    }
+}
+
+extension ButtonStyle where Self == CardFaceButtonStyle {
+    static var cardFace: CardFaceButtonStyle { CardFaceButtonStyle() }
+}
+
+/// A plain button on the TV. Instead of the system's light platter, which clashes with the app's colors, it lifts
+/// a little and gets a faint highlight, or with `highlights` off, only lifts, like a round play button.
+struct TVPlainButtonStyle: ButtonStyle {
+    var highlights = true
+
+    func makeBody(configuration: Configuration) -> some View {
+        TVPlainButtonBody(configuration: configuration, highlights: highlights)
+    }
+
+    private struct TVPlainButtonBody: View {
+        let configuration: Configuration
+        let highlights: Bool
+        @Environment(\.isFocused) private var isFocused
+
+        var body: some View {
+            configuration.label
+                .background {
+                    if highlights {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(.white.opacity(isFocused ? 0.14 : 0))
+                            .padding(-4)
+                    }
+                }
+                // Wide buttons, like the rows of a list, lift less, so they stay inside their group.
+                .visualEffect { content, proxy in
+                    let lift = highlights ? min(0.04, 12 / max(proxy.size.width, 1)) : 0.12
+                    return content.scaleEffect(configuration.isPressed ? 0.96 : (isFocused ? 1 + lift : 1))
+                }
+                .shadow(color: .black.opacity(isFocused ? 0.4 : 0), radius: 10, y: 5)
+                .animation(.spring(response: 0.2), value: isFocused)
+        }
+    }
+}
+
+extension ButtonStyle where Self == TVPlainButtonStyle {
+    static var appPlain: TVPlainButtonStyle { TVPlainButtonStyle() }
+    static var appLift: TVPlainButtonStyle { TVPlainButtonStyle(highlights: false) }
+}
+
+/// A row of a grouped list, like in More. It lights up within its group, instead of lifting out of it.
+struct TVGroupRowButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        TVGroupRowBody(configuration: configuration)
+    }
+
+    private struct TVGroupRowBody: View {
+        let configuration: Configuration
+        @Environment(\.isFocused) private var isFocused
+
+        var body: some View {
+            configuration.label
+                .background(.white.opacity(configuration.isPressed ? 0.18 : (isFocused ? 0.12 : 0)))
+                .animation(.easeOut(duration: 0.15), value: isFocused)
+        }
+    }
+}
+
+extension ButtonStyle where Self == TVGroupRowButtonStyle {
+    static var groupRow: TVGroupRowButtonStyle { TVGroupRowButtonStyle() }
+}
+
+/// The label of a menu like a sort order, which tvOS would otherwise draw on a platter of its own size.
+struct TVMenuLabelButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        TVMenuLabelBody(configuration: configuration)
+    }
+
+    private struct TVMenuLabelBody: View {
+        let configuration: Configuration
+        @Environment(\.isFocused) private var isFocused
+
+        var body: some View {
+            configuration.label
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                // Only with focus: some labels, like the filter chips, draw a capsule of their own.
+                .background(.white.opacity(isFocused ? 0.22 : 0), in: Capsule())
+                .scaleEffect(configuration.isPressed ? 0.96 : (isFocused ? 1.08 : 1))
+                .shadow(color: .black.opacity(isFocused ? 0.4 : 0), radius: 8, y: 4)
+                .animation(.spring(response: 0.2), value: isFocused)
+        }
+    }
+}
+
+extension ButtonStyle where Self == TVMenuLabelButtonStyle {
+    static var menuLabel: TVMenuLabelButtonStyle { TVMenuLabelButtonStyle() }
+}
+
+/// A row of a list that's a button on the TV, like a song. The row draws its own highlight; this lifts it a little.
+struct TVRowButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        TVRowButtonBody(configuration: configuration)
+    }
+
+    private struct TVRowButtonBody: View {
+        let configuration: Configuration
+        @Environment(\.isFocused) private var isFocused
+
+        var body: some View {
+            configuration.label
+                .scaleEffect(configuration.isPressed ? 0.98 : (isFocused ? 1.02 : 1))
+                .shadow(color: .black.opacity(isFocused ? 0.35 : 0), radius: 10, y: 4)
+                .animation(.spring(response: 0.2), value: isFocused)
+        }
+    }
+}
+#else
+extension PrimitiveButtonStyle where Self == PlainButtonStyle {
+    /// The button of a card's artwork, whose hover effect comes from `hoverLift`.
+    static var cardFace: PlainButtonStyle { .plain }
+
+    /// The label of a menu like a sort order, drawn as it is.
+    static var menuLabel: PlainButtonStyle { .plain }
+
+    /// A plain button, which on the TV gets a focus effect in the app's colors.
+    static var appPlain: PlainButtonStyle { .plain }
+
+    /// A plain button with a shape of its own, like a round play button, which on the TV lifts with focus.
+    static var appLift: PlainButtonStyle { .plain }
+
+    /// A row of a grouped list, which on the TV lights up within its group.
+    static var groupRow: PlainButtonStyle { .plain }
+}
+#endif
+
+/// A button for the text under a card. On tvOS, the card's artwork is the one place to focus,
+/// so the text is no button there; the context menu has what it does.
+struct CardTextButton<Label: View>: View {
+    var action: () -> Void
+    @ViewBuilder var label: Label
+
+    var body: some View {
+        #if os(tvOS)
+        label
+        #else
+        Button(action: action) {
+            label
+        }
+        .buttonStyle(.appPlain)
+        #endif
     }
 }
 
@@ -89,6 +251,12 @@ struct WatchedToggle: View {
     @State private var hovering = false
 
     var body: some View {
+        #if os(tvOS)
+        // A second place to focus on every card would be in the way; the context menu marks items as watched.
+        if item.isPlayed {
+            WatchedBadge()
+        }
+        #else
         Button {
             app.togglePlayed(item)
         } label: {
@@ -96,10 +264,11 @@ struct WatchedToggle: View {
                 .scaleEffect(hovering ? 1.15 : 1)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
+        .buttonStyle(.appPlain)
+        .onHoverOrFocus { hovering = $0 }
         .animation(.spring(response: 0.2), value: hovering)
         .help(helpText)
+        #endif
     }
 
     private var helpText: String {
@@ -245,7 +414,7 @@ struct VideoCard: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.cardFace)
                 if item.isPlayed || hovering {
                     WatchedToggle(item: item).padding(8)
                 }
@@ -256,17 +425,16 @@ struct VideoCard: View {
 
             HStack(alignment: .top, spacing: 10) {
                 if showChannel {
-                    Button {
+                    CardTextButton {
                         if let channel = app.channel(for: item) {
                             app.open(channel)
                         }
                     } label: {
                         ChannelAvatar(url: app.client?.avatarURL(item), name: item.seriesName, size: 34)
                     }
-                    .buttonStyle(.plain)
                 }
                 // The thumbnail plays the video, the title opens its details.
-                Button {
+                CardTextButton {
                     app.open(item)
                 } label: {
                     VStack(alignment: .leading, spacing: 3) {
@@ -284,7 +452,6 @@ struct VideoCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
             }
         }
         .itemContextMenu(item)
@@ -337,7 +504,7 @@ struct LandscapeCard: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.cardFace)
                 if item.isPlayed || hovering {
                     WatchedToggle(item: item).padding(8)
                 }
@@ -347,7 +514,7 @@ struct LandscapeCard: View {
             .hoverLift { hovering = $0 }
 
             // A YouTube video's title opens its details, as on the video tiles.
-            Button {
+            CardTextButton {
                 if app.isYouTube(item) {
                     app.open(item)
                 } else {
@@ -369,7 +536,6 @@ struct LandscapeCard: View {
                 .frame(width: width, alignment: .leading)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
         }
         .itemContextMenu(item)
     }
@@ -430,7 +596,7 @@ struct PosterCard: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.cardFace)
                 if item.isPlayed || hovering {
                     WatchedToggle(item: item).padding(8)
                 } else if item.isSeries, item.unplayedCount > 0 {
@@ -441,7 +607,7 @@ struct PosterCard: View {
             .clipShape(RoundedRectangle(cornerRadius: Metrics.cardCorner, style: .continuous))
             .hoverLift { hovering = $0 }
 
-            Button(action: action) {
+            CardTextButton(action: action) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.displayName)
                         .font(.system(size: 13, weight: .semibold))
@@ -456,7 +622,6 @@ struct PosterCard: View {
                 .frame(width: width, alignment: .leading)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
         }
         .itemContextMenu(item)
     }
@@ -495,8 +660,8 @@ struct ChannelTile: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
+        .buttonStyle(.cardFace)
+        .onHoverOrFocus { hovering = $0 }
         .animation(.spring(response: 0.25), value: hovering)
         .itemContextMenu(channel)
     }
@@ -516,24 +681,49 @@ struct AccentButtonStyle: ButtonStyle {
         let configuration: Configuration
         let prominent: Bool
         let palette: Palette
+        #if os(tvOS)
+        @Environment(\.isFocused) private var hovering
+        #else
         @State private var hovering = false
+        #endif
 
         var body: some View {
             configuration.label
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(prominent ? palette.onAccent : .white)
+                .foregroundStyle(foreground)
                 .padding(.horizontal, 20)
                 .padding(.vertical, 11)
                 .background {
-                    Capsule().fill(prominent ? AnyShapeStyle(palette.accent) : AnyShapeStyle(.white.opacity(hovering ? 0.22 : 0.14)))
+                    Capsule().fill(background)
                 }
                 .overlay {
-                    Capsule().strokeBorder(.white.opacity(prominent ? 0 : 0.12), lineWidth: 1)
+                    Capsule().strokeBorder(.white.opacity(prominent || (Metrics.isTV && hovering) ? 0 : 0.12), lineWidth: 1)
                 }
                 .brightness(prominent && hovering ? 0.08 : 0)
-                .scaleEffect(configuration.isPressed ? 0.96 : (hovering ? 1.03 : 1))
+                .scaleEffect(configuration.isPressed ? 0.96 : (hovering ? (Metrics.isTV ? 1.08 : 1.03) : 1))
+                .shadow(color: .black.opacity(Metrics.isTV && hovering ? 0.45 : 0), radius: 12, y: 6)
                 .animation(.spring(response: 0.2), value: hovering)
-                .onHover { hovering = $0 }
+                #if !os(tvOS)
+                .onHoverOrFocus { hovering = $0 }
+                #endif
+        }
+
+        private var foreground: Color {
+            if prominent {
+                return palette.onAccent
+            }
+            // A focused button on the TV turns white, like the system's.
+            return Metrics.isTV && hovering ? .black : .white
+        }
+
+        private var background: AnyShapeStyle {
+            if prominent {
+                return AnyShapeStyle(palette.accent)
+            }
+            if Metrics.isTV && hovering {
+                return AnyShapeStyle(.white)
+            }
+            return AnyShapeStyle(.white.opacity(hovering ? 0.22 : 0.14))
         }
     }
 }
@@ -546,14 +736,32 @@ struct CircleIconButtonStyle: ButtonStyle {
     @Environment(\.palette) private var palette
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: size * 0.38, weight: .semibold))
-            .foregroundStyle(active ? palette.accent : .white)
-            .frame(minWidth: size, maxWidth: expands ? nil : size, minHeight: size, maxHeight: size)
-            .fixedSize(horizontal: expands, vertical: false)
-            .background(.white.opacity(configuration.isPressed ? 0.25 : 0.14), in: Capsule())
-            .overlay(Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 1))
-            .contentShape(Capsule())
+        CircleIconButtonBody(configuration: configuration, size: size, active: active, expands: expands, palette: palette)
+    }
+
+    private struct CircleIconButtonBody: View {
+        let configuration: Configuration
+        let size: CGFloat
+        let active: Bool
+        let expands: Bool
+        let palette: Palette
+        /// Only the TV shows focus on these buttons; the Mac and iPad have the pointer.
+        @Environment(\.isFocused) private var isFocused
+        private var focused: Bool { Metrics.isTV && isFocused }
+
+        var body: some View {
+            configuration.label
+                .font(.system(size: size * 0.38, weight: .semibold))
+                .foregroundStyle(focused ? (active ? palette.accentDeep : .black) : (active ? palette.accent : .white))
+                .frame(minWidth: size, maxWidth: expands ? nil : size, minHeight: size, maxHeight: size)
+                .fixedSize(horizontal: expands, vertical: false)
+                .background(focused ? AnyShapeStyle(.white) : AnyShapeStyle(.white.opacity(configuration.isPressed ? 0.25 : 0.14)), in: Capsule())
+                .overlay(Capsule().strokeBorder(.white.opacity(focused ? 0 : 0.12), lineWidth: 1))
+                .contentShape(Capsule())
+                .scaleEffect(focused ? 1.15 : 1)
+                .shadow(color: .black.opacity(focused ? 0.45 : 0), radius: 10, y: 5)
+                .animation(.spring(response: 0.2), value: focused)
+        }
     }
 }
 

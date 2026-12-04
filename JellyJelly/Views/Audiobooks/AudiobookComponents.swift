@@ -37,8 +37,9 @@ struct BookCard: View {
                             }
                         }
                 }
-                .buttonStyle(.plain)
-                if hovering {
+                .buttonStyle(.cardFace)
+                // The TV plays from the context menu, as a second button on the card would take the focus.
+                if hovering, !Metrics.isTV {
                     CardPlayButton {
                         app.playAudiobook(book.item)
                     }
@@ -67,6 +68,9 @@ struct BookCard: View {
         }
         .contextMenu {
             AudiobookMenuItems(book: book, app: app)
+        }
+        .playsOnPlayPause {
+            app.playAudiobook(book.item)
         }
     }
 
@@ -125,26 +129,28 @@ struct AudiobookMenuItems: View {
         } label: {
             Label(book.item.isFavorite ? "Remove from Favorites" : "Add to Favorites", systemImage: book.item.isFavorite ? "heart.slash" : "heart")
         }
-        Divider()
-        let downloaded = app.downloadRecords(of: book)
-        let missing = book.parts.contains { part in
-            switch app.downloads.status(of: part.id) {
-            case nil, .failed: true
-            default: false
+        if PlaybackSupport.hasDownloads {
+            Divider()
+            let downloaded = app.downloadRecords(of: book)
+            let missing = book.parts.contains { part in
+                switch app.downloads.status(of: part.id) {
+                case nil, .failed: true
+                default: false
+                }
             }
-        }
-        if missing {
-            Button {
-                app.downloadAudiobook(book.item)
-            } label: {
-                Label("Download Audiobook", systemImage: "arrow.down.circle")
+            if missing {
+                Button {
+                    app.downloadAudiobook(book.item)
+                } label: {
+                    Label("Download Audiobook", systemImage: "arrow.down.circle")
+                }
             }
-        }
-        if !downloaded.isEmpty {
-            Button(role: .destructive) {
-                app.removeDownloads(of: book)
-            } label: {
-                Label("Remove Download", systemImage: "trash")
+            if !downloaded.isEmpty {
+                Button(role: .destructive) {
+                    app.removeDownloads(of: book)
+                } label: {
+                    Label("Remove Download", systemImage: "trash")
+                }
             }
         }
     }
@@ -161,6 +167,13 @@ struct AudiobookDownloadButton: View {
     @State private var confirmingRemoval = false
 
     var body: some View {
+        if PlaybackSupport.hasDownloads {
+            control
+        }
+    }
+
+    @ViewBuilder
+    private var control: some View {
         let summary = app.downloadSummary(of: book)
         let isComplete = summary.total > 0 && summary.completed == summary.total
         let pending = summary.pending > 0
@@ -248,10 +261,10 @@ struct BookSpeedMenu: View {
                 .contentShape(Capsule())
         }
         .menuStyle(.button)
-        .buttonStyle(.plain)
+        .buttonStyle(.menuLabel)
         .menuIndicator(.hidden)
         .fixedSize()
-        .onHover { hovering = $0 }
+        .onHoverOrFocus { hovering = $0 }
         .help("Playback Speed")
     }
 }
@@ -285,10 +298,10 @@ struct SleepTimerMenu: View {
             .contentShape(Capsule())
         }
         .menuStyle(.button)
-        .buttonStyle(.plain)
+        .buttonStyle(.menuLabel)
         .menuIndicator(.hidden)
         .fixedSize()
-        .onHover { hovering = $0 }
+        .onHoverOrFocus { hovering = $0 }
         .help("Sleep Timer")
     }
 }
@@ -355,6 +368,22 @@ struct ChapterRow: View {
     @State private var hovering = false
 
     var body: some View {
+        #if os(tvOS)
+        Button(action: onPlay) {
+            row
+        }
+        .buttonStyle(TVRowButtonStyle())
+        .onHoverOrFocus { hovering = $0 }
+        .playsOnPlayPause(onPlay)
+        #else
+        row
+            .onTapGesture(perform: onPlay)
+            .onHoverOrFocus { hovering = $0 }
+            .help("Play from Here")
+        #endif
+    }
+
+    private var row: some View {
         HStack(spacing: 12) {
             ZStack {
                 if hovering, !isCurrent {
@@ -392,13 +421,10 @@ struct ChapterRow: View {
         .frame(height: compact ? 38 : 44)
         .background {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(isCurrent ? palette.accent.opacity(0.12) : .white.opacity(hovering ? 0.07 : 0))
+                .fill(isCurrent ? palette.accent.opacity(0.12) : .white.opacity(hovering ? (Metrics.isTV ? 0.14 : 0.07) : 0))
         }
         .opacity(isDone && !isCurrent ? 0.55 : 1)
         .contentShape(Rectangle())
-        .onTapGesture(perform: onPlay)
-        .onHover { hovering = $0 }
-        .help("Play from Here")
     }
 }
 

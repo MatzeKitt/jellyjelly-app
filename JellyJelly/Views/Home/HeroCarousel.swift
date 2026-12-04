@@ -9,6 +9,10 @@ struct HeroCarousel: View {
     @Environment(\.palette) private var palette
     @State private var index = 0
     @State private var hovering = false
+    #if os(tvOS)
+    /// Moving down from the tab bar lands on Play, not on whichever button is closest.
+    @FocusState private var playFocused: Bool
+    #endif
 
     private var item: BaseItem? {
         items.isEmpty ? nil : items[min(index, items.count - 1)]
@@ -30,7 +34,7 @@ struct HeroCarousel: View {
         .frame(height: 560)
         .frame(maxWidth: .infinity)
         .clipped()
-        .onHover { hovering = $0 }
+        .onHoverOrFocus { hovering = $0 }
         .task(id: items.map(\.id)) {
             index = min(index, max(0, items.count - 1))
             while !Task.isCancelled {
@@ -67,6 +71,16 @@ struct HeroCarousel: View {
         .allowsHitTesting(false)
     }
 
+    /// Plays a video with the ones after it in the feed, or opens what can't be played, like a series.
+    private func play(_ item: BaseItem) {
+        if item.isPlayable {
+            let start = queue.firstIndex { $0.id == item.id }
+            app.play(item, queue: start.map { Array(queue[($0 + 1)...].prefix(50)) } ?? [])
+        } else {
+            app.open(item)
+        }
+    }
+
     private func details(for item: BaseItem) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             if app.isYouTube(item) {
@@ -88,7 +102,7 @@ struct HeroCarousel: View {
                             .background(palette.accent, in: RoundedRectangle(cornerRadius: 4))
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.appPlain)
             } else if let logo = app.client?.logoURL(item) {
                 RemoteImage(url: logo, contentMode: .fit) { Color.clear }
                     .frame(maxWidth: 420, maxHeight: 130, alignment: .leading)
@@ -116,16 +130,14 @@ struct HeroCarousel: View {
 
             HStack(spacing: 12) {
                 Button {
-                    if item.isPlayable {
-                        let start = queue.firstIndex { $0.id == item.id }
-                        app.play(item, queue: start.map { Array(queue[($0 + 1)...].prefix(50)) } ?? [])
-                    } else {
-                        app.open(item)
-                    }
+                    play(item)
                 } label: {
                     Label(item.hasResumePosition ? "Resume" : "Play", systemImage: "play.fill")
                 }
                 .buttonStyle(AccentButtonStyle())
+                #if os(tvOS)
+                .focused($playFocused)
+                #endif
 
                 Button {
                     app.open(item)
@@ -145,9 +157,14 @@ struct HeroCarousel: View {
                 }
             }
             .padding(.top, 4)
+            #if os(tvOS)
+            .defaultFocus($playFocused, true, priority: .userInitiated)
+            #endif
         }
         .padding(.horizontal, Metrics.pagePadding + 8)
         .padding(.bottom, 64)
+        // The remote's play button plays the item in the spotlight while one of its buttons has focus.
+        .playsOnPlayPause(item.isPlayable ? { play(item) } : nil)
         .frame(maxWidth: 760, alignment: .leading)
     }
 
