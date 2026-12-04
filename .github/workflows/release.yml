@@ -102,12 +102,15 @@ jobs:
           xcodebuild -exportArchive -archivePath "$XCARCHIVE" -exportPath "$EXPORT_PATH" \
             -exportOptionsPlist Support/macOS/ExportOptions-DeveloperID.plist
           codesign --verify --deep --strict "$EXPORT_PATH/JellyJelly.app"
-          # Without it, the hardened runtime refuses Homebrew's libmpv.
-          codesign -d --entitlements - "$EXPORT_PATH/JellyJelly.app" 2>/dev/null \
-            | grep -q com.apple.security.cs.disable-library-validation || {
-            echo "::error::The app lacks the disable-library-validation entitlement, so it can't load libmpv."
-            exit 1
-          }
+          # Without them, the hardened runtime refuses Homebrew's libmpv or kills the app when
+          # mpv's LuaJIT runs its built-in scripts.
+          entitlements=$(codesign -d --entitlements - "$EXPORT_PATH/JellyJelly.app" 2>/dev/null)
+          for entitlement in disable-library-validation allow-unsigned-executable-memory; do
+            grep -q "com.apple.security.cs.$entitlement" <<< "$entitlements" || {
+              echo "::error::The app lacks the $entitlement entitlement, which libmpv needs."
+              exit 1
+            }
+          done
 
       - name: Notarize
         env:

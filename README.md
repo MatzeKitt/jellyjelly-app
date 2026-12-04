@@ -64,7 +64,7 @@ git push origin v1.2.3
 
 The [release workflow](.github/workflows/release.yml) uses the tag as the app version (`MARKETING_VERSION` and `CURRENT_PROJECT_VERSION`), so tags must look like `v1.2.3`. The release notes come from the tag message. A lightweight tag gets a list of commits since the previous tag instead. The workflow publishes the zipped app together with `appcast.xml`, the Sparkle feed the app reads from the latest release.
 
-The workflow signs the app with the Developer ID Application certificate and the hardened runtime. It exports the archive with [ExportOptions-DeveloperID.plist](Support/macOS/ExportOptions-DeveloperID.plist), which re-signs Sparkle's nested helpers, and then notarizes it and staples the ticket. The hardened runtime only loads libraries signed by the same team, so the app has the `com.apple.security.cs.disable-library-validation` entitlement to load Homebrew's libmpv. Signing needs these repository secrets:
+The workflow signs the app with the Developer ID Application certificate and the hardened runtime. It exports the archive with [ExportOptions-DeveloperID.plist](Support/macOS/ExportOptions-DeveloperID.plist), which re-signs Sparkle's nested helpers, and then notarizes it and staples the ticket. The hardened runtime only loads libraries signed by the same team and doesn't allow code generated at runtime, so the app has two entitlements for libmpv: `com.apple.security.cs.disable-library-validation` to load it from Homebrew, and `com.apple.security.cs.allow-unsigned-executable-memory` for the LuaJIT that runs mpv's built-in scripts. Signing needs these repository secrets:
 
 | Secret | Content |
 | --- | --- |

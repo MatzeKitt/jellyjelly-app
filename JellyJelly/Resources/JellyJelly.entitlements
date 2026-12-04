@@ -7,5 +7,10 @@
 	     loaded with dlopen, so without this the app falls back to AVPlayer for everything. -->
 	<key>com.apple.security.cs.disable-library-validation</key>
 	<true/>
+	<!-- mpv runs its built-in Lua scripts (stats, console, …) even with load-scripts=no, and
+	     Homebrew's LuaJIT compiles them into memory without MAP_JIT, so allow-jit isn't enough.
+	     Without this, the hardened runtime kills the app as soon as mpv starts. -->
+	<key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+	<true/>
 </dict>
 </plist>
