@@ -95,7 +95,8 @@ struct HomeView: View {
         .onChange(of: app.lastChange) { _, change in
             feed.apply(change, includeWatched: app.settings.feedIncludeWatched)
             continueWatching.apply(change)
-            if let change, change.userData?.playbackPositionTicks == 0 || change.userData?.played == true {
+            // Only the position: a watched item that's being watched again stays watched.
+            if let change, change.userData?.playbackPositionTicks == 0 {
                 continueWatching.removeAll { $0.id == change.itemId }
             }
             nextUp.apply(change)
