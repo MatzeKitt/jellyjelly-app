@@ -21,9 +21,6 @@ struct StatsOverlay: View {
                 .buttonStyle(.appPlain)
             }
 
-            BufferGraph(samples: model.bufferHistory, target: Double(AppSettings.shared.bufferAheadSeconds))
-                .frame(height: 54)
-
             // Grow with the content and only scroll when the window is too short.
             ViewThatFits(in: .vertical) {
                 sections
@@ -34,7 +31,8 @@ struct StatsOverlay: View {
             }
         }
         .padding(16)
-        .frame(width: 400)
+        // Narrower on screens that are smaller, like the iPhone's.
+        .frame(maxWidth: 400)
         .background(.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(0.1)))
         .onHoverOrFocus { model.isInteractingWithControls = $0 }
@@ -42,6 +40,9 @@ struct StatsOverlay: View {
 
     private var sections: some View {
         VStack(alignment: .leading, spacing: 14) {
+            // Scrolls along, so that a short screen, like a phone's in landscape, has room for the numbers.
+            BufferGraph(samples: model.bufferHistory, target: Double(AppSettings.shared.bufferAheadSeconds))
+                .frame(height: 54)
             ForEach(model.statsSections) { section in
                 VStack(alignment: .leading, spacing: 5) {
                     Text(section.title.uppercased())
@@ -52,7 +53,7 @@ struct StatsOverlay: View {
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
                             Text(row.label)
                                 .foregroundStyle(.white.opacity(0.5))
-                                .frame(width: 104, alignment: .leading)
+                                .frame(width: 120, alignment: .leading)
                             Text(row.value)
                                 .foregroundStyle(color(for: row.highlight))
                                 .selectableText()
