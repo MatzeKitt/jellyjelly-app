@@ -61,7 +61,7 @@ struct Sidebar: View {
                 } label: {
                     SidebarLabel(title: String(localized: "Collapse"), systemImage: collapsed ? "sidebar.right" : "sidebar.left", isSelected: false, collapsed: collapsed)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.appPlain)
                 .help(collapsed ? "Expand Sidebar (⌃⌘S)" : "Collapse Sidebar (⌃⌘S)")
             }
             .padding(.horizontal, 10)
@@ -149,7 +149,7 @@ struct Sidebar: View {
             .contentShape(Rectangle())
         }
         .menuStyle(.button)
-        .buttonStyle(.plain)
+        .buttonStyle(.menuLabel)
         .menuIndicator(.hidden)
     }
 
@@ -212,7 +212,7 @@ private struct SidebarRow: View {
         } label: {
             SidebarLabel(title: title, systemImage: systemImage, isSelected: app.section == section, collapsed: app.settings.sidebarCollapsed)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.appPlain)
         .help(title)
     }
 }
@@ -253,6 +253,6 @@ private struct SidebarLabel: View {
             }
         }
         .contentShape(Rectangle())
-        .onHover { hovering = $0 }
+        .onHoverOrFocus { hovering = $0 }
     }
 }

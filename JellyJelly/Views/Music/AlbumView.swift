@@ -111,7 +111,7 @@ struct AlbumView: View {
             Button(album.albumArtist ?? artist.name ?? "") {
                 app.openArtist(artist)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.appPlain)
             .font(.system(size: 18, weight: .semibold))
             .foregroundStyle(palette.accent)
         } else if let name = album.albumArtist {

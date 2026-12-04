@@ -3,6 +3,9 @@ import SwiftUI
 struct RootView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
+    #if os(tvOS)
+    @FocusedValue(\.playAction) private var focusedPlayAction
+    #endif
     @State private var topSafeArea: CGFloat = 0
 
     var body: some View {
@@ -13,14 +16,22 @@ struct RootView: View {
             switch app.phase {
             case .launching:
                 SplashView()
+                    .platformCanvas()
             case .signedOut:
                 LoginView()
+                    .platformCanvas()
                     .transition(.opacity)
             case .signedIn:
                 MainView()
+                    #if os(tvOS)
+                    // The focus engine would otherwise move from the player to the pages behind it.
+                    .disabled(app.showsFullPlayer)
+                    #endif
                     .transition(.opacity)
             }
 
+            // The TV shows Now Playing in a tab, and asks where to resume with an alert.
+            #if !os(tvOS)
             if app.showsNowPlaying, app.phase == .signedIn, app.music.current != nil {
                 NowPlayingView()
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -32,9 +43,11 @@ struct RootView: View {
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
                     .zIndex(5)
             }
+            #endif
 
             if let player = app.player, app.showsFullPlayer {
                 PlayerView(model: player)
+                    .platformCanvas()
                     .transition(.opacity)
                     .zIndex(10)
             }
@@ -55,6 +68,39 @@ struct RootView: View {
         .task {
             await app.restoreSession()
         }
+        #if os(tvOS)
+        .alert(
+            app.resumePrompt?.item.displayName ?? "",
+            isPresented: Binding(
+                get: { app.resumePrompt != nil },
+                set: { if !$0 { app.resumePrompt = nil } }
+            ),
+            presenting: app.resumePrompt
+        ) { request in
+            Button("Resume from \(Format.time(request.item.resumePosition))") {
+                app.resumePrompt = nil
+                app.play(request.item, queue: request.queue, mode: .resume)
+            }
+            Button("Start Over") {
+                app.resumePrompt = nil
+                app.play(request.item, queue: request.queue, mode: .beginning)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { request in
+            if let series = request.item.seriesName {
+                Text(series)
+            }
+        }
+        // The remote's play button plays the item that has focus, or else plays or pauses the music.
+        // The video player takes it while it shows.
+        .onPlayPauseCommand(perform: app.player == nil && (focusedPlayAction != nil || app.music.current != nil) ? {
+            if let focusedPlayAction {
+                focusedPlayAction.run()
+            } else {
+                app.music.togglePlayPause()
+            }
+        } : nil)
+        #endif
         .alert("Something went wrong", isPresented: Binding(
             get: { app.errorMessage != nil && !app.showsFullPlayer },
             set: { if !$0 { app.errorMessage = nil } }
@@ -153,6 +199,8 @@ struct MainView: View {
         } else {
             sidebarLayout
         }
+        #elseif os(tvOS)
+        CompactTabView()
         #else
         sidebarLayout
         #endif
@@ -225,7 +273,8 @@ struct ContentStack: View {
                     .transition(.opacity.combined(with: .move(edge: .trailing)))
             }
 
-            if canGoBack {
+            // The remote's Menu button goes back on the TV.
+            if canGoBack, !Metrics.isTV {
                 Button {
                     withAnimation(.easeOut(duration: 0.2)) {
                         goBack()
@@ -257,6 +306,10 @@ struct ContentStack: View {
             }
         }
         .animation(.easeOut(duration: 0.25), value: app.music.current == nil)
+        #if os(tvOS)
+        // Without a page to go back to, the Menu button moves focus to the tab bar, and from there leaves the app.
+        .onExitCommand(perform: canGoBack ? { withAnimation(.easeOut(duration: 0.2)) { goBack() } } : nil)
+        #endif
         #if os(iOS)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .gesture(EdgeSwipeGesture(isEnabled: canGoBack) { translation in
@@ -419,7 +472,9 @@ struct ResumePrompt: View {
                             Label("Resume from \(Format.time(request.item.resumePosition))", systemImage: "play.fill")
                         }
                         .buttonStyle(AccentButtonStyle())
+                        #if !os(tvOS)
                         .keyboardShortcut(.defaultAction)
+                        #endif
                         Button {
                             let request = request
                             app.resumePrompt = nil
@@ -437,7 +492,7 @@ struct ResumePrompt: View {
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.white.opacity(0.1)))
             .shadow(color: .black.opacity(0.5), radius: 40, y: 20)
-            #if os(macOS)
+            #if os(macOS) || os(tvOS)
             .onExitCommand { app.resumePrompt = nil }
             #else
             .onKeyPress(.escape) {
@@ -494,3 +549,14 @@ struct EdgeSwipeGesture: UIGestureRecognizerRepresentable {
     }
 }
 #endif
+
+extension View {
+    /// Lays out a screen at the TV's scale there, see `tvCanvas()`; elsewhere it stays as it is.
+    func platformCanvas() -> some View {
+        #if os(tvOS)
+        tvCanvas()
+        #else
+        self
+        #endif
+    }
+}

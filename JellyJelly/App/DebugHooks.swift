@@ -63,7 +63,7 @@ enum DebugHooks {
         #if os(macOS)
         case "snapshot":
             snapshot(to: argument)
-        #else
+        #elseif os(iOS)
         case "pull-to-refresh":
             pullToRefresh()
         #endif
@@ -337,7 +337,7 @@ enum DebugHooks {
         }
         try? data.write(to: URL(fileURLWithPath: path))
     }
-    #else
+    #elseif os(iOS)
     /// Starts the pull-to-refresh of every page, as if each had been pulled down, to check where the spinner shows.
     private static func pullToRefresh() {
         NotificationCenter.default.post(name: .debugPullToRefresh, object: nil)

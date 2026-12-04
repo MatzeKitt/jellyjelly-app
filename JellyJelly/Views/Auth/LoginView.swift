@@ -155,7 +155,7 @@ struct LoginView: View {
                         .font(.system(size: 40, weight: .heavy, design: .monospaced))
                         .tracking(8)
                         .foregroundStyle(palette.accent)
-                        .textSelection(.enabled)
+                        .selectableText()
                     ProgressView().controlSize(.small)
                     Button("Cancel") {
                         quickConnectTask?.cancel()
@@ -180,7 +180,7 @@ struct LoginView: View {
                                         .foregroundStyle(palette.secondaryText)
                                 }
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.appPlain)
                         }
                     }
                     .padding(.bottom, 4)
@@ -213,7 +213,7 @@ struct LoginView: View {
                         Button("Use Quick Connect", action: startQuickConnect)
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.appPlain)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(palette.accent)
             }
@@ -280,29 +280,39 @@ private struct LoginField: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
+        #if os(tvOS)
+        // The TV's text field draws its own field, which lights up with focus and opens the keyboard.
+        field
+            .tvNativeSize()
+        #else
         HStack(spacing: 10) {
             Image(systemName: systemImage)
                 .foregroundStyle(palette.tertiaryText)
                 .frame(width: 18)
-            Group {
-                if secure {
-                    SecureField(placeholder, text: $text)
-                } else {
-                    TextField(placeholder, text: $text)
-                        .autocorrectionDisabled()
-                }
-            }
-            .textFieldStyle(.plain)
-            .textContentType(contentType)
-            #if os(iOS)
-            .textInputAutocapitalization(.never)
-            .keyboardType(contentType == .URL ? .URL : .default)
-            #endif
-            .font(.system(size: 15))
+            field
+                .textFieldStyle(.plain)
+                .font(.system(size: 15))
         }
         .padding(.horizontal, 14)
         .frame(height: 44)
         .background(.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(.white.opacity(0.1)))
+        #endif
+    }
+
+    private var field: some View {
+        Group {
+            if secure {
+                SecureField(placeholder, text: $text)
+            } else {
+                TextField(placeholder, text: $text)
+                    .autocorrectionDisabled()
+            }
+        }
+        .textContentType(contentType)
+        #if os(iOS) || os(tvOS)
+        .textInputAutocapitalization(.never)
+        .keyboardType(contentType == .URL ? .URL : .default)
+        #endif
     }
 }

@@ -200,7 +200,7 @@ struct AudiobooksView: View {
             FilterChip(title: sort.title, systemImage: "arrow.up.arrow.down", active: false)
         }
         .menuStyle(.button)
-        .buttonStyle(.plain)
+        .buttonStyle(.menuLabel)
         .menuIndicator(.hidden)
         .fixedSize()
         .onChange(of: sort) { _, value in
@@ -214,7 +214,7 @@ struct AudiobooksView: View {
         } label: {
             FilterChip(title: String(localized: "Hide Finished"), systemImage: "checkmark.circle", active: hideFinished)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.appPlain)
         .fixedSize()
     }
 
@@ -223,14 +223,13 @@ struct AudiobooksView: View {
         HStack(spacing: 6) {
             Image(systemName: "line.3.horizontal.decrease")
                 .foregroundStyle(palette.tertiaryText)
-            TextField("Filter", text: $filterText)
-                .textFieldStyle(.plain)
+            PlainTextField("Filter", text: $filterText)
                 .frame(width: width)
                 .frame(maxWidth: width == nil ? .infinity : nil)
         }
         .padding(.horizontal, 12)
-        .frame(height: 32)
-        .background(.white.opacity(0.08), in: Capsule())
+        .frame(height: Metrics.isTV ? 40 : 32)
+        .filterFieldBackground()
     }
 
     private func load() async {

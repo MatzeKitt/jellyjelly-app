@@ -5,17 +5,38 @@ struct ItemContextMenu: ViewModifier {
     var item: BaseItem
     /// Actions added to the end, for where the item is shown.
     var extra: AnyView?
+    /// What the remote's play button does instead of "Play" from the menu, like continuing where it was left.
+    var play: (() -> Void)?
     @Environment(AppModel.self) private var app
 
     func body(content: Content) -> some View {
         // The builder runs with every card's body, so the items live in their own view and are only built for the menu.
-        content.contextMenu {
-            ItemMenuItems(item: item, app: app)
-            if let extra {
-                Divider()
-                extra
+        content
+            .contextMenu {
+                ItemMenuItems(item: item, app: app)
+                if let extra {
+                    Divider()
+                    extra
+                }
             }
+            // The remote's play button plays the focused item rather than what's playing.
+            .playsOnPlayPause(play ?? app.playAction(for: item))
+    }
+}
+
+extension AppModel {
+    /// What "Play" in an item's menu does, or `nil` for items that don't play, like a library.
+    func playAction(for item: BaseItem) -> (() -> Void)? {
+        if item.isMusic {
+            return { self.playMusic(item) }
         }
+        if item.isAudiobook {
+            return { self.playAudiobook(item) }
+        }
+        if item.isPlayable || item.isSeries || item.isSeason {
+            return { self.play(item) }
+        }
+        return nil
     }
 }
 
@@ -99,6 +120,13 @@ struct DownloadMenuItems: View {
     var app: AppModel
 
     var body: some View {
+        if PlaybackSupport.hasDownloads {
+            control
+        }
+    }
+
+    @ViewBuilder
+    private var control: some View {
         if item.isDownloadable {
             Divider()
             switch app.downloads.status(of: item.id) {
@@ -169,8 +197,8 @@ struct DownloadMenuItems: View {
 }
 
 extension View {
-    func itemContextMenu(_ item: BaseItem, extra: AnyView? = nil) -> some View {
-        modifier(ItemContextMenu(item: item, extra: extra))
+    func itemContextMenu(_ item: BaseItem, extra: AnyView? = nil, play: (() -> Void)? = nil) -> some View {
+        modifier(ItemContextMenu(item: item, extra: extra, play: play))
     }
 }
 

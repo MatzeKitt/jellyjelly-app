@@ -7,6 +7,8 @@ struct PlayerView: View {
     @Environment(\.palette) private var palette
     #if os(iOS)
     @FocusState private var keyboardFocus: Bool
+    #elseif os(tvOS)
+    @State private var chromeFocus: TVPlayerChrome.Control = .playPause
     #endif
 
     var body: some View {
@@ -17,6 +19,58 @@ struct PlayerView: View {
             VideoSurface(engineView: model.isPictureInPicture ? nil : model.engine?.videoView)
                 .ignoresSafeArea()
 
+            // The TV scales the controls up, but not the video, which would lose its resolution.
+            overlays
+                .platformCanvas()
+        }
+        #if !os(tvOS)
+        .onContinuousHover { phase in
+            if case .active = phase {
+                model.userActivity()
+            }
+        }
+        #endif
+        .animation(.easeInOut(duration: 0.2), value: model.showStats)
+        .preferredColorScheme(.dark)
+        #if os(macOS)
+        .onAppear {
+            // A text field left focused behind the player would swallow the playback keys.
+            NSApp.mainWindow?.makeFirstResponder(nil)
+        }
+        #elseif os(tvOS)
+        .onPlayPauseCommand {
+            model.togglePause()
+            model.userActivity()
+        }
+        // Menu first hides the controls, then closes the player.
+        .background {
+            MenuPressHandler {
+                if model.controlsVisible, !model.isPaused, model.phase == .playing {
+                    model.hideControls()
+                } else {
+                    model.close()
+                }
+            }
+        }
+        #else
+        .statusBarHidden()
+        .persistentSystemOverlays(model.controlsVisible ? .automatic : .hidden)
+        // Shortcuts from a hardware keyboard, like on the Mac.
+        .focusable()
+        .focusEffectDisabled()
+        .focused($keyboardFocus)
+        .onKeyPress(phases: .down) { press in
+            handle(press) ? .handled : .ignored
+        }
+        .onAppear {
+            keyboardFocus = true
+        }
+        #endif
+    }
+
+    @ViewBuilder
+    private var overlays: some View {
+        ZStack {
             #if os(macOS)
             // Gesture layer: click to pause, double-click for full screen.
             Color.clear
@@ -24,6 +78,11 @@ struct PlayerView: View {
                 .ignoresSafeArea()
                 .onTapGesture(count: 2) { model.toggleFullScreen() }
                 .onTapGesture(count: 1) { model.togglePause() }
+            #elseif os(tvOS)
+            // Takes the remote while the controls are hidden.
+            if !model.controlsVisible {
+                TVRemoteLayer(model: model, chromeFocus: $chromeFocus)
+            }
             #else
             TouchGestureLayer(model: model)
             #endif
@@ -49,6 +108,12 @@ struct PlayerView: View {
                 .opacity(model.controlsVisible ? 1 : 0)
                 .allowsHitTesting(model.controlsVisible)
                 .animation(.easeInOut(duration: 0.25), value: model.controlsVisible)
+            #elseif os(tvOS)
+            // Hidden controls leave the hierarchy, so the focus can't stay on one of them.
+            if model.controlsVisible {
+                TVPlayerChrome(model: model, initialFocus: chromeFocus)
+                    .transition(.opacity)
+            }
             #else
             TouchPlayerChrome(model: model)
                 .opacity(model.controlsVisible ? 1 : 0)
@@ -82,38 +147,13 @@ struct PlayerView: View {
                 }
             }
             .padding(.trailing, 32)
-            .padding(.bottom, model.controlsVisible ? 140 : 40)
+            .padding(.bottom, model.controlsVisible ? (Metrics.isTV ? 120 : 140) : 40)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             .animation(.spring(response: 0.35), value: model.activeSegment?.id)
             .animation(.spring(response: 0.35), value: model.upNext?.id)
             .animation(.easeInOut(duration: 0.25), value: model.controlsVisible)
         }
-        .onContinuousHover { phase in
-            if case .active = phase {
-                model.userActivity()
-            }
-        }
-        .animation(.easeInOut(duration: 0.2), value: model.showStats)
-        .preferredColorScheme(.dark)
-        #if os(macOS)
-        .onAppear {
-            // A text field left focused behind the player would swallow the playback keys.
-            NSApp.mainWindow?.makeFirstResponder(nil)
-        }
-        #else
-        .statusBarHidden()
-        .persistentSystemOverlays(model.controlsVisible ? .automatic : .hidden)
-        // Shortcuts from a hardware keyboard, like on the Mac.
-        .focusable()
-        .focusEffectDisabled()
-        .focused($keyboardFocus)
-        .onKeyPress(phases: .down) { press in
-            handle(press) ? .handled : .ignored
-        }
-        .onAppear {
-            keyboardFocus = true
-        }
-        #endif
+        .animation(.easeInOut(duration: 0.25), value: model.controlsVisible)
     }
 
     #if os(iOS)
@@ -198,6 +238,7 @@ struct VideoSurface: UIViewRepresentable {
 
 // MARK: - Chrome
 
+#if !os(tvOS)
 private struct PlayerChrome: View {
     var model: PlayerModel
     @Environment(\.palette) private var palette
@@ -261,7 +302,7 @@ private struct PlayerChrome: View {
                         .frame(width: 34, height: 34)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.appPlain)
                 .help(model.isPaused ? "Play (Space)" : "Pause (Space)")
 
                 PlayerIconButton(systemImage: "gobackward.10", help: "Back 10 Seconds (←)") { model.skip(by: -10) }
@@ -306,7 +347,7 @@ private struct PlayerChrome: View {
         .padding(.top, 50)
         .padding(.bottom, 24)
         .background(LinearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .top, endPoint: .bottom))
-        .onHover { model.isInteractingWithControls = $0 }
+        .onHoverOrFocus { model.isInteractingWithControls = $0 }
     }
 }
 
@@ -327,9 +368,9 @@ struct PlayerIconButton: View {
                 .background(.white.opacity(hovering ? 0.12 : 0), in: Circle())
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.appPlain)
         .help(help)
-        .onHover { hovering = $0 }
+        .onHoverOrFocus { hovering = $0 }
     }
 }
 
@@ -350,7 +391,7 @@ private struct VolumeControl: View {
                     .transition(.opacity.combined(with: .move(edge: .leading)))
             }
         }
-        .onHover { value in
+        .onHoverOrFocus { value in
             withAnimation(.easeOut(duration: 0.15)) {
                 hovering = value
             }
@@ -365,36 +406,46 @@ private struct VolumeControl: View {
     }
 }
 
+#endif
+
 struct SpeedMenu: View {
     var model: PlayerModel
 
     var body: some View {
         Menu {
-            ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0], id: \.self) { rate in
-                Button {
-                    model.setRate(rate)
-                } label: {
-                    if rate == model.rate {
-                        Label(label(rate), systemImage: "checkmark")
-                    } else {
-                        Text(label(rate))
-                    }
-                }
-            }
+            SpeedMenuItems(model: model)
         } label: {
-            Text(model.rate == 1 ? "1×" : label(model.rate))
+            Text(model.rate == 1 ? "1×" : SpeedMenuItems.label(model.rate))
                 .font(.system(size: 13, weight: .bold).monospacedDigit())
                 .foregroundStyle(.white.opacity(0.85))
                 .frame(minWidth: 32, minHeight: 32)
         }
         .menuStyle(.button)
-        .buttonStyle(.plain)
+        .buttonStyle(.menuLabel)
         .menuIndicator(.hidden)
         .fixedSize()
         .help("Playback Speed ([ and ])")
     }
+}
 
-    private func label(_ rate: Double) -> String {
+struct SpeedMenuItems: View {
+    var model: PlayerModel
+
+    var body: some View {
+        ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0], id: \.self) { rate in
+            Button {
+                model.setRate(rate)
+            } label: {
+                if rate == model.rate {
+                    Label(Self.label(rate), systemImage: "checkmark")
+                } else {
+                    Text(Self.label(rate))
+                }
+            }
+        }
+    }
+
+    static func label(_ rate: Double) -> String {
         rate == 1 ? String(localized: "Normal") : String(format: "%g×", rate)
     }
 }
@@ -404,18 +455,7 @@ struct ChapterMenu: View {
 
     var body: some View {
         Menu {
-            ForEach(model.chapters) { chapter in
-                Button {
-                    model.seek(to: chapter.start)
-                } label: {
-                    let current = model.chapters.last { $0.start <= model.position + 0.5 }?.start == chapter.start
-                    if current {
-                        Label("\(Format.time(chapter.start))  \(chapter.name)", systemImage: "checkmark")
-                    } else {
-                        Text("\(Format.time(chapter.start))  \(chapter.name)")
-                    }
-                }
-            }
+            ChapterMenuItems(model: model)
         } label: {
             Image(systemName: "list.bullet.rectangle")
                 .font(.system(size: 16, weight: .semibold))
@@ -423,10 +463,29 @@ struct ChapterMenu: View {
                 .frame(width: 32, height: 32)
         }
         .menuStyle(.button)
-        .buttonStyle(.plain)
+        .buttonStyle(.menuLabel)
         .menuIndicator(.hidden)
         .fixedSize()
         .help("Chapters")
+    }
+}
+
+struct ChapterMenuItems: View {
+    var model: PlayerModel
+
+    var body: some View {
+        ForEach(model.chapters) { chapter in
+            Button {
+                model.seek(to: chapter.start)
+            } label: {
+                let current = model.chapters.last { $0.start <= model.position + 0.5 }?.start == chapter.start
+                if current {
+                    Label("\(Format.time(chapter.start))  \(chapter.name)", systemImage: "checkmark")
+                } else {
+                    Text("\(Format.time(chapter.start))  \(chapter.name)")
+                }
+            }
+        }
     }
 }
 
@@ -441,34 +500,7 @@ struct TrackMenu: View {
 
     var body: some View {
         Menu {
-            Section(title) {
-                if allowsOff {
-                    Button {
-                        onSelect(nil)
-                    } label: {
-                        if options.contains(where: \.isSelected) {
-                            Text("Off")
-                        } else {
-                            Label("Off", systemImage: "checkmark")
-                        }
-                    }
-                }
-                ForEach(options) { option in
-                    Button {
-                        onSelect(option.id)
-                    } label: {
-                        let text = [option.title, option.detail].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " — ")
-                        if option.isSelected {
-                            Label(text, systemImage: "checkmark")
-                        } else {
-                            Text(text)
-                        }
-                    }
-                }
-                if options.isEmpty {
-                    Text(emptyMessage)
-                }
-            }
+            TrackMenuItems(title: title, emptyMessage: emptyMessage, options: options, allowsOff: allowsOff, onSelect: onSelect)
         } label: {
             Image(systemName: systemImage)
                 .font(.system(size: 16, weight: .semibold))
@@ -476,15 +508,55 @@ struct TrackMenu: View {
                 .frame(width: 32, height: 32)
         }
         .menuStyle(.button)
-        .buttonStyle(.plain)
+        .buttonStyle(.menuLabel)
         .menuIndicator(.hidden)
         .fixedSize()
         .help(title)
     }
 }
 
+struct TrackMenuItems: View {
+    var title: String
+    var emptyMessage: String
+    var options: [TrackOption]
+    var allowsOff: Bool
+    var onSelect: (String?) -> Void
+
+    var body: some View {
+        Section(title) {
+            if allowsOff {
+                Button {
+                    onSelect(nil)
+                } label: {
+                    if options.contains(where: \.isSelected) {
+                        Text("Off")
+                    } else {
+                        Label("Off", systemImage: "checkmark")
+                    }
+                }
+            }
+            ForEach(options) { option in
+                Button {
+                    onSelect(option.id)
+                } label: {
+                    let text = [option.title, option.detail].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " — ")
+                    if option.isSelected {
+                        Label(text, systemImage: "checkmark")
+                    } else {
+                        Text(text)
+                    }
+                }
+            }
+            if options.isEmpty {
+                Text(emptyMessage)
+            }
+        }
+    }
+}
+
 // MARK: - Seek bar
 
+#if !os(tvOS)
 struct SeekBar: View {
     var model: PlayerModel
 
@@ -567,7 +639,9 @@ struct SeekBar: View {
     }
 }
 
-private struct SeekPreview: View {
+#endif
+
+struct SeekPreview: View {
     var time: Double
     var chapter: String?
     var image: CGImage?

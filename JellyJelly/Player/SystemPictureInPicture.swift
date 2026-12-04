@@ -1,8 +1,8 @@
-#if os(iOS)
+#if os(iOS) || os(tvOS)
 import AVKit
 import UIKit
 
-/// The system's picture in picture for the video player on iOS.
+/// The system's picture in picture for the video player on iOS and tvOS.
 ///
 /// The controller keeps the player layer for the whole session, so it also covers the next videos in the queue.
 @MainActor
@@ -30,7 +30,10 @@ final class SystemPictureInPicture: NSObject {
 
     /// Whether leaving the app with a playing video moves it into picture in picture.
     func setStartsAutomatically(_ value: Bool) {
+        // The TV has no other apps to switch to while a video plays.
+        #if os(iOS)
         controller?.canStartPictureInPictureAutomaticallyFromInline = value
+        #endif
     }
 
     func start() {

@@ -254,7 +254,7 @@ private struct PictureInPictureView: View {
                             .padding(.vertical, 6)
                             .background(palette.accent, in: Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.appPlain)
                     .help("Skip (S or Return)")
                     .padding(.trailing, 10)
                     .padding(.bottom, 14)
@@ -315,7 +315,7 @@ private struct PictureInPictureView: View {
                 .frame(width: size + 16, height: size + 16)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.appPlain)
         .help(help)
     }
 

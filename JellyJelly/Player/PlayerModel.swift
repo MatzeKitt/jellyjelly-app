@@ -1216,7 +1216,8 @@ final class PlayerModel {
         controlsVisible = true
         hideControlsTask?.cancel()
         hideControlsTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(3))
+            // The remote is slower to reach for than the mouse.
+            try? await Task.sleep(for: .seconds(Metrics.isTV ? 5 : 3))
             guard !Task.isCancelled, let self else {
                 return
             }
@@ -1439,7 +1440,7 @@ final class PlayerModel {
             endActivity()
         } else if activity == nil {
             activity = ProcessInfo.processInfo.beginActivity(options: [.idleDisplaySleepDisabled, .userInitiated], reason: "Playing video")
-            #if os(iOS)
+            #if os(iOS) || os(tvOS)
             UIApplication.shared.isIdleTimerDisabled = true
             #endif
         }
@@ -1450,7 +1451,7 @@ final class PlayerModel {
             ProcessInfo.processInfo.endActivity(activity)
         }
         activity = nil
-        #if os(iOS)
+        #if os(iOS) || os(tvOS)
         UIApplication.shared.isIdleTimerDisabled = false
         #endif
     }

@@ -54,13 +54,16 @@ struct JellyJellyApp: App {
                 .preferredColorScheme(.dark)
                 .tint(app.settings.theme.palette.accent)
         }
+        #if os(iOS)
         .commands {
             AppCommands(app: app)
         }
         #endif
+        #endif
     }
 }
 
+#if !os(tvOS)
 /// The menu bar commands, shared by the Mac and the iPad's menu bar and keyboard shortcuts.
 struct AppCommands: Commands {
     var app: AppModel
@@ -186,6 +189,7 @@ struct AppCommands: Commands {
         )
     }
 }
+#endif
 
 #if os(macOS)
 final class AppDelegate: NSObject, NSApplicationDelegate {

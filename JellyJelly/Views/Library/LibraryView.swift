@@ -217,7 +217,7 @@ struct LibraryView: View {
             FilterChip(title: sort.title, systemImage: "arrow.up.arrow.down", active: false)
         }
         .menuStyle(.button)
-        .buttonStyle(.plain)
+        .buttonStyle(.menuLabel)
         .menuIndicator(.hidden)
         .fixedSize()
         .onChange(of: sort) { _, value in
@@ -229,7 +229,7 @@ struct LibraryView: View {
         } label: {
             FilterChip(title: String(localized: "Unwatched"), systemImage: "eye.slash", active: unwatchedOnly)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.appPlain)
         .fixedSize()
 
         Button {
@@ -237,7 +237,7 @@ struct LibraryView: View {
         } label: {
             FilterChip(title: String(localized: "Favorites"), systemImage: "heart", active: favoritesOnly)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.appPlain)
         .fixedSize()
 
         if !genres.isEmpty {
@@ -262,7 +262,7 @@ struct LibraryView: View {
                 FilterChip(title: selectedGenres.isEmpty ? String(localized: "Genres") : String(localized: "\(selectedGenres.count) Genres"), systemImage: "theatermasks", active: !selectedGenres.isEmpty)
             }
             .menuStyle(.button)
-            .buttonStyle(.plain)
+            .buttonStyle(.menuLabel)
             .menuIndicator(.hidden)
             .fixedSize()
         }
@@ -273,14 +273,13 @@ struct LibraryView: View {
         HStack(spacing: 6) {
             Image(systemName: "line.3.horizontal.decrease")
                 .foregroundStyle(palette.tertiaryText)
-            TextField("Filter", text: $filterText)
-                .textFieldStyle(.plain)
+            PlainTextField("Filter", text: $filterText)
                 .frame(width: width)
                 .frame(maxWidth: width == nil ? .infinity : nil)
         }
         .padding(.horizontal, 12)
-        .frame(height: 32)
-        .background(.white.opacity(0.08), in: Capsule())
+        .frame(height: Metrics.isTV ? 40 : 32)
+        .filterFieldBackground()
     }
 
     // MARK: - Grid
@@ -400,7 +399,7 @@ struct FilterChip: View {
             .frame(height: 32)
             .background(active ? AnyShapeStyle(palette.accent) : AnyShapeStyle(.white.opacity(hovering ? 0.14 : 0.08)), in: Capsule())
             .contentShape(Capsule())
-            .onHover { hovering = $0 }
+            .onHoverOrFocus { hovering = $0 }
     }
 }
 
@@ -421,7 +420,7 @@ struct LetterIndex: View {
                         .frame(width: 18, height: 15)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.appPlain)
             }
         }
         .padding(.vertical, 8)

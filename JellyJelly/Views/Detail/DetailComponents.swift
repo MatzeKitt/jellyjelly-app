@@ -150,7 +150,7 @@ struct MediaInfoSection: View {
             Text(value)
                 .font(.system(size: 13))
                 .foregroundStyle(palette.secondaryText)
-                .textSelection(.enabled)
+                .selectableText()
         }
     }
 
@@ -215,14 +215,14 @@ struct ExpandableText: View {
                 .font(.system(size: 14))
                 .foregroundStyle(palette.secondaryText)
                 .lineLimit(expanded ? nil : lines)
-                .textSelection(.enabled)
+                .selectableText()
             if text.count > 220 {
                 Button(expanded ? "Less" : "More") {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         expanded.toggle()
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.appPlain)
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(palette.accent)
             }

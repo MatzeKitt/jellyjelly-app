@@ -1,6 +1,6 @@
 # JellyJelly
 
-A native macOS client for Jellyfin, modeled on [JellyGoose](https://jellygoose.app) and built around a YouTube library stored as series (one series per channel).
+A native Jellyfin client for the Mac, iPhone, iPad, and Apple TV, modeled on [JellyGoose](https://jellygoose.app) and built around a YouTube library stored as series (one series per channel).
 
 ## Features
 
@@ -27,6 +27,7 @@ A native macOS client for Jellyfin, modeled on [JellyGoose](https://jellygoose.a
 ## Requirements
 
 - macOS 15 or later, Xcode 26+, [XcodeGen](https://github.com/yonaskolb/XcodeGen)
+- For the Apple TV app, tvOS 26.2 or later
 - Jellyfin 10.10 or later (tested against the 12.2 API)
 - mpv, for anything AVPlayer can't open:
 
@@ -73,18 +74,24 @@ rm sparkle-key.txt
 
 Back up the private key. Without it, existing installations can't verify new updates.
 
-### iOS
+### iOS and tvOS
 
-The same tag also releases the iOS app, through Xcode Cloud. Its workflow archives the `JellyJelly iOS` scheme and uploads the build to App Store Connect, where it goes to TestFlight; it's submitted for review in App Store Connect.
+The same tag also releases the iOS and Apple TV apps, through Xcode Cloud. Its workflow archives the `JellyJelly iOS` and `JellyJelly tvOS` schemes and uploads the builds to App Store Connect, where it goes to TestFlight; it's submitted for review in App Store Connect.
 
 Since the Xcode project isn't in the repository, [`ci_scripts/ci_post_clone.sh`](ci_scripts/ci_post_clone.sh) prepares each build: it sets the version from the tag, uses Xcode Cloud's build number as `CURRENT_PROJECT_VERSION`, and generates the project with XcodeGen. Xcode Cloud doesn't resolve Swift packages itself, so the project's `Package.resolved` is committed; commit it again whenever a package changes. The tag message becomes the "What to Test" notes in TestFlight.
 
-Both apps use the bundle identifier `com.kittmedia.JellyJelly`, whose App ID needs no capabilities beyond the default ones. Mac versions before it used `media.kitt.JellyJelly`; their settings are copied over on the first launch after updating. The workflow itself lives in App Store Connect. To set it up again, open the generated project in Xcode, choose Integrate → Create Workflow, and configure:
+All apps use the bundle identifier `com.kittmedia.JellyJelly`, whose App ID needs no capabilities beyond the default ones. Mac versions before it used `media.kitt.JellyJelly`; their settings are copied over on the first launch after updating. The workflow itself lives in App Store Connect. To set it up again, open the generated project in Xcode, choose Integrate → Create Workflow, and configure:
 
 - **Start condition:** tag changes, for tags beginning with `v`
 - **Environment:** the Xcode version from `project.yml`
-- **Action:** archive the `JellyJelly iOS` scheme for iOS, with App Store Connect as the distribution preparation
+- **Actions:** archive the `JellyJelly iOS` scheme for iOS and the `JellyJelly tvOS` scheme for tvOS, each with App Store Connect as the distribution preparation
 - **Post-action:** TestFlight internal testing
+
+## Apple TV
+
+The Apple TV app shares its pages with the Mac and iOS apps, drawn larger so they read from the couch. The sections are tabs at the top, with Now Playing as a tab of its own while music or an audiobook plays. Pressing and holding Select on an item opens the menu with what the Mac has on right-click, like marking as watched or adding to favorites.
+
+In the player, Select plays and pauses, or skips the intro or plays what's next when one is offered; left and right skip 10 seconds, and Menu hides the controls, then closes the player. Like on iOS, AVPlayer plays everything, so files it can't decode need Settings → Playback → Allow server transcoding. The Apple TV has no downloads, as tvOS may delete any file an app keeps.
 
 ## YouTube libraries
 

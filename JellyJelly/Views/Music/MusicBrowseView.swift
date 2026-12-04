@@ -153,7 +153,7 @@ struct MusicBrowseView: View {
                     FilterChip(title: sort.title, systemImage: "arrow.up.arrow.down", active: false)
                 }
                 .menuStyle(.button)
-                .buttonStyle(.plain)
+                .buttonStyle(.menuLabel)
                 .menuIndicator(.hidden)
                 .fixedSize()
                 .onChange(of: sort) { _, value in
@@ -165,7 +165,7 @@ struct MusicBrowseView: View {
                 } label: {
                     FilterChip(title: String(localized: "Favorites"), systemImage: "heart", active: favoritesOnly)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.appPlain)
 
                 if section == .playlists {
                     Button {
@@ -173,14 +173,14 @@ struct MusicBrowseView: View {
                     } label: {
                         FilterChip(title: String(localized: "New Playlist"), systemImage: "plus", active: false)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.appPlain)
                 } else {
                     Button {
                         Task { await shuffleLibrary() }
                     } label: {
                         FilterChip(title: String(localized: "Shuffle"), systemImage: "shuffle", active: false)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.appPlain)
                 }
 
                 Spacer()
@@ -188,13 +188,12 @@ struct MusicBrowseView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "line.3.horizontal.decrease")
                         .foregroundStyle(palette.tertiaryText)
-                    TextField("Filter", text: $filterText)
-                        .textFieldStyle(.plain)
+                    PlainTextField("Filter", text: $filterText)
                         .frame(width: 160)
                 }
                 .padding(.horizontal, 12)
-                .frame(height: 32)
-                .background(.white.opacity(0.08), in: Capsule())
+                .frame(height: Metrics.isTV ? 40 : 32)
+                .filterFieldBackground()
             }
             .padding(.horizontal, Metrics.pagePadding)
         }

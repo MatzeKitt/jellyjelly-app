@@ -29,24 +29,33 @@ struct PlaylistEditor: View {
                     .foregroundStyle(palette.secondaryText)
             }
             TextField("Name", text: $name)
+                #if !os(tvOS)
                 .textFieldStyle(.roundedBorder)
+                #endif
                 .focused($focused)
                 .onSubmit(save)
             Toggle("Visible to all users on the server", isOn: $isPublic)
+                #if !os(tvOS)
                 .toggleStyle(.switch)
+                #endif
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) {
                     dismiss()
                 }
+                #if !os(tvOS)
                 .keyboardShortcut(.cancelAction)
+                #endif
                 Button(isNew ? "Create" : "Save", action: save)
+                    #if !os(tvOS)
                     .keyboardShortcut(.defaultAction)
+                    #endif
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || saving)
             }
         }
         .padding(24)
-        .frame(width: 380)
+        // The TV shows it as a full-screen sheet, with controls of the TV's size.
+        .frame(width: Metrics.isTV ? 900 : 380)
         .task {
             focused = true
             if case let .edit(playlist) = request {

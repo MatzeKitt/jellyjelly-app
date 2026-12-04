@@ -329,7 +329,7 @@ final class MusicPlayer {
         }
         // Music and video don't play at the same time.
         app.player?.close()
-        #if os(iOS)
+        #if os(iOS) || os(tvOS)
         AudioSession.activate(for: book == nil ? .music : .spokenAudio)
         resumesAfterInterruption = false
         #endif

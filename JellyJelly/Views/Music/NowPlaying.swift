@@ -23,7 +23,7 @@ struct NowPlayingBar: View {
                             .frame(width: 50, height: 50)
                             .shadow(color: .black.opacity(0.35), radius: 6, y: 3)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.appPlain)
                     .help("Show Now Playing (⌘P)")
                     if let book = music.book {
                         BookTitle(book: book, chapter: music.currentChapter, size: 13)
@@ -128,7 +128,7 @@ private struct TrackTitle: View {
             Button(item.displayName) {
                 app.open(item)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.appPlain)
             .font(.system(size: size, weight: .bold))
             .foregroundStyle(palette.text)
             .lineLimit(1)
@@ -140,7 +140,7 @@ private struct TrackTitle: View {
                         app.openArtist(artist)
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.appPlain)
                 .font(.system(size: size * 0.85, weight: .medium))
                 .foregroundStyle(alignment == .center ? palette.accent : palette.secondaryText)
                 .lineLimit(1)
@@ -164,7 +164,7 @@ private struct BookTitle: View {
             Button(book.title) {
                 app.openAudiobook(book.item)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.appPlain)
             .font(.system(size: size, weight: .bold))
             .foregroundStyle(palette.text)
             .lineLimit(1)
@@ -249,10 +249,10 @@ struct MusicControlButton: View {
                 .background(.white.opacity(hovering ? 0.1 : 0), in: Circle())
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.appLift)
         .opacity(isEnabled ? 1 : 0.35)
         .help(help)
-        .onHover { hovering = $0 }
+        .onHoverOrFocus { hovering = $0 }
     }
 }
 
@@ -347,7 +347,7 @@ private struct PlayPauseButton: View {
             .frame(width: size * 1.3, height: size * 1.3)
             .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.appLift)
         .help(music.isPlaying ? "Pause (Space)" : "Play (Space)")
     }
 }
@@ -360,7 +360,10 @@ struct MusicVolume: View {
 
     var body: some View {
         @Bindable var music = music
-        #if os(iOS)
+        #if os(tvOS)
+        // The TV, or the receiver it's connected to, sets the volume with its own remote.
+        EmptyView()
+        #elseif os(iOS)
         // iOS has one volume for the whole device, which the volume buttons change too.
         HStack(spacing: 8) {
             Image(systemName: "speaker.fill")
@@ -447,15 +450,54 @@ private struct TimeLabel: View {
 }
 
 /// A thin progress bar that grows on hover, shows the time under the pointer, and seeks on click or drag.
-/// In a book, it spans the current chapter.
+/// In a book, it spans the current chapter. On the TV, it grows with focus, and left and right skip 10 seconds.
 struct MusicSeekBar: View {
     var music: MusicPlayer
 
     @Environment(\.palette) private var palette
     @State private var hoverX: CGFloat?
     @State private var dragPosition: Double?
+    #if os(tvOS)
+    @FocusState private var focused: Bool
+    #endif
 
     var body: some View {
+        #if os(tvOS)
+        GeometryReader { proxy in
+            let span = music.seekSpan
+            let progress = min(1, max(0, span.position / max(span.duration, 0.001)))
+            ZStack(alignment: .leading) {
+                Capsule().fill(.white.opacity(focused ? 0.3 : 0.18))
+                Capsule().fill(focused ? palette.accent : .white.opacity(0.85))
+                    .frame(width: proxy.size.width * progress)
+                Circle()
+                    .fill(.white)
+                    .frame(width: focused ? 14 : 0, height: focused ? 14 : 0)
+                    .shadow(radius: 2)
+                    .offset(x: proxy.size.width * progress - (focused ? 7 : 0))
+            }
+            .frame(height: focused ? 8 : 4)
+            .frame(maxHeight: .infinity)
+        }
+        .frame(height: 18)
+        .animation(.easeOut(duration: 0.12), value: focused)
+        .focusable()
+        .focused($focused)
+        .onMoveCommand { direction in
+            let span = music.seekSpan
+            switch direction {
+            case .left: music.seekInSpan(to: max(0, span.position - 10))
+            case .right: music.seekInSpan(to: min(span.duration, span.position + 10))
+            default: break
+            }
+        }
+        #else
+        pointerBar
+        #endif
+    }
+
+    #if !os(tvOS)
+    private var pointerBar: some View {
         GeometryReader { proxy in
             let width = proxy.size.width
             let span = music.seekSpan
@@ -510,6 +552,7 @@ struct MusicSeekBar: View {
         }
         .frame(height: 18)
     }
+    #endif
 }
 
 // MARK: - Full view
@@ -560,7 +603,7 @@ struct NowPlayingView: View {
             if sizeClass != .compact {
                 closeButton
             }
-            #else
+            #elseif os(macOS)
             closeButton
             #endif
         }
@@ -578,7 +621,9 @@ struct NowPlayingView: View {
             Image(systemName: "chevron.down")
         }
         .buttonStyle(CircleIconButtonStyle(size: 38))
+        #if !os(tvOS)
         .keyboardShortcut(.cancelAction)
+        #endif
         .help("Close (Esc)")
         .padding(.leading, 24)
         .pageTopPadding(34)
@@ -605,7 +650,7 @@ struct NowPlayingView: View {
                             Text(stream.summary)
                                 .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(.white.opacity(0.45))
-                                .textSelection(.enabled)
+                                .selectableText()
                         }
                     }
                     .frame(minWidth: 320, maxWidth: 480)
@@ -623,7 +668,8 @@ struct NowPlayingView: View {
                             }
                             .pickerStyle(.segmented)
                             .labelsHidden()
-                            .frame(width: 220)
+                            .nativeControlSize()
+                            .frame(width: Metrics.isTV ? 300 : 220)
 
                             switch app.nowPlayingPanel {
                             case .queue, .chapters: QueuePanel(music: music)
@@ -924,7 +970,7 @@ private struct QueuePanel: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.appPlain)
                     .queueRowStyle()
                     if showsHistory {
                         ForEach(music.history) { entry in
@@ -961,7 +1007,7 @@ private struct QueuePanel: View {
                             .foregroundStyle(palette.secondaryText)
                     }
                     .menuStyle(.button)
-                    .buttonStyle(.plain)
+                    .buttonStyle(.menuLabel)
                     .menuIndicator(.hidden)
                     .fixedSize()
                 }
@@ -988,7 +1034,7 @@ private struct QueuePanel: View {
                 }
             }
             .listStyle(.plain)
-            .scrollContentBackground(.hidden)
+            .hiddenScrollContentBackground()
             .scrollIndicators(.never)
             .onAppear {
                 if let id = music.currentEntry?.id {
@@ -1042,7 +1088,7 @@ extension QueueSectionHeader where Accessory == EmptyView {
 private extension View {
     func queueRowStyle() -> some View {
         listRowInsets(EdgeInsets(top: 1, leading: 12, bottom: 1, trailing: 12))
-            .listRowSeparator(.hidden)
+            .hiddenListRowSeparator()
             .listRowBackground(Color.clear)
     }
 }
@@ -1059,8 +1105,47 @@ private struct QueueRow: View {
     @State private var hovering = false
 
     var body: some View {
+        #if os(tvOS)
+        Button {
+            if !isCurrent {
+                music.jump(to: entry)
+            }
+        } label: {
+            row
+        }
+        .buttonStyle(TVRowButtonStyle())
+        .onHoverOrFocus { hovering = $0 }
+        .contextMenu {
+            menuItems
+        }
+        #else
+        row
+            .onTapGesture {
+                if !isCurrent {
+                    music.jump(to: entry)
+                }
+            }
+            .onHoverOrFocus { hovering = $0 }
+            #if os(iOS)
+            .swipeActions(edge: .trailing) {
+                if !isCurrent {
+                    Button(role: .destructive) {
+                        music.remove(entry)
+                    } label: {
+                        Label("Remove from Queue", systemImage: "trash")
+                    }
+                }
+            }
+            #endif
+            .contextMenu {
+                menuItems
+            }
+        #endif
+    }
+
+    private var row: some View {
         let item = entry.item
-        HStack(spacing: 10) {
+        return HStack(spacing: 10) {
             ZStack {
                 CoverArt(url: app.client?.coverURL(item, width: 96), cornerRadius: 4)
                 if isCurrent {
@@ -1084,7 +1169,7 @@ private struct QueueRow: View {
                 }
             }
             Spacer(minLength: 4)
-            if hovering, !isCurrent {
+            if hovering, !isCurrent, !Metrics.isTV {
                 Button {
                     music.remove(entry)
                 } label: {
@@ -1094,7 +1179,7 @@ private struct QueueRow: View {
                         .frame(width: 20, height: 20)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.appPlain)
                 .help("Remove from Queue")
             } else {
                 Text(item.duration.map(Format.time) ?? "")
@@ -1104,67 +1189,53 @@ private struct QueueRow: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
-        .background(.white.opacity(hovering ? 0.07 : 0), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(.white.opacity(hovering ? (Metrics.isTV ? 0.14 : 0.07) : 0), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .opacity(dimmed ? 0.55 : 1)
         .contentShape(Rectangle())
-        .onTapGesture {
-            if !isCurrent {
-                music.jump(to: entry)
-            }
-        }
-        .onHover { hovering = $0 }
-        #if os(iOS)
-        .swipeActions(edge: .trailing) {
-            if !isCurrent {
-                Button(role: .destructive) {
-                    music.remove(entry)
-                } label: {
-                    Label("Remove from Queue", systemImage: "trash")
-                }
-            }
-        }
-        #endif
-        .contextMenu {
-            if !isCurrent {
-                Button {
-                    music.jump(to: entry)
-                } label: {
-                    Label("Play", systemImage: "play.fill")
-                }
-                if !dimmed {
-                    Button {
-                        music.moveToNext(entry)
-                    } label: {
-                        Label("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward")
-                    }
-                }
-                Button(role: .destructive) {
-                    music.remove(entry)
-                } label: {
-                    Label("Remove from Queue", systemImage: "minus.circle")
-                }
-                Divider()
-            }
-            AddToPlaylistMenu(items: [item], app: app)
-            if item.albumId != nil {
-                Button {
-                    app.open(item)
-                } label: {
-                    Label("Go to Album", systemImage: "square.stack")
-                }
-            }
-            if let artist = item.primaryArtist {
-                Button {
-                    app.openArtist(artist)
-                } label: {
-                    Label("Go to \(artist.name ?? String(localized: "Artist"))", systemImage: "music.mic")
-                }
-            }
+    }
+
+    @ViewBuilder
+    private var menuItems: some View {
+        let item = entry.item
+        if !isCurrent {
             Button {
-                app.toggleFavorite(item)
+                music.jump(to: entry)
             } label: {
-                Label(item.isFavorite ? "Remove from Favorites" : "Add to Favorites", systemImage: item.isFavorite ? "heart.slash" : "heart")
+                Label("Play", systemImage: "play.fill")
             }
+            if !dimmed {
+                Button {
+                    music.moveToNext(entry)
+                } label: {
+                    Label("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward")
+                }
+            }
+            Button(role: .destructive) {
+                music.remove(entry)
+            } label: {
+                Label("Remove from Queue", systemImage: "minus.circle")
+            }
+            Divider()
+        }
+        AddToPlaylistMenu(items: [item], app: app)
+        if item.albumId != nil {
+            Button {
+                app.open(item)
+            } label: {
+                Label("Go to Album", systemImage: "square.stack")
+            }
+        }
+        if let artist = item.primaryArtist {
+            Button {
+                app.openArtist(artist)
+            } label: {
+                Label("Go to \(artist.name ?? String(localized: "Artist"))", systemImage: "music.mic")
+            }
+        }
+        Button {
+            app.toggleFavorite(item)
+        } label: {
+            Label(item.isFavorite ? "Remove from Favorites" : "Add to Favorites", systemImage: item.isFavorite ? "heart.slash" : "heart")
         }
     }
 }

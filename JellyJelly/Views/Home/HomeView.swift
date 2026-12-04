@@ -358,7 +358,7 @@ struct FeedOrderMenu: View {
                 .foregroundStyle(palette.secondaryText)
         }
         .menuStyle(.button)
-        .buttonStyle(.plain)
+        .buttonStyle(.menuLabel)
         .fixedSize()
         .onChange(of: app.settings.feedOrder) { onChange() }
         .onChange(of: app.settings.feedOldestFirst) { onChange() }
@@ -394,6 +394,8 @@ private struct AllChannelsTile: View {
     var isSelected: Bool
     var action: () -> Void
     @Environment(\.palette) private var palette
+    /// Only the TV highlights the tile, with focus, like the channel tiles beside it.
+    @State private var focused = false
 
     var body: some View {
         Button(action: action) {
@@ -403,13 +405,21 @@ private struct AllChannelsTile: View {
                     .foregroundStyle(isSelected ? palette.onAccent : palette.accent)
                     .frame(width: 64, height: 64)
                     .background(isSelected ? AnyShapeStyle(palette.accent) : AnyShapeStyle(palette.surface), in: Circle())
+                    .overlay {
+                        Circle().strokeBorder(palette.accent, lineWidth: focused && !isSelected ? 3 : 0)
+                    }
+                    .scaleEffect(focused ? 1.06 : 1)
                 Text("All")
                     .font(.system(size: 12, weight: isSelected ? .bold : .medium))
                     .foregroundStyle(isSelected ? palette.accent : palette.secondaryText)
             }
             .frame(width: 80)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.cardFace)
+        #if os(tvOS)
+        .onHoverOrFocus { focused = $0 }
+        .animation(.spring(response: 0.25), value: focused)
+        #endif
     }
 }
 

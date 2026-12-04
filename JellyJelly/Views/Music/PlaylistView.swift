@@ -18,20 +18,20 @@ struct PlaylistView: View {
         List {
             header
                 .listRowInsets(EdgeInsets())
-                .listRowSeparator(.hidden)
+                .hiddenListRowSeparator()
                 .listRowBackground(Color.clear)
                 .padding(.bottom, 24)
 
             if !loaded {
                 LoadingView()
                     .frame(height: 240)
-                    .listRowSeparator(.hidden)
+                    .hiddenListRowSeparator()
                     .listRowBackground(Color.clear)
             } else if tracks.isEmpty {
                 EmptyStateView(systemImage: "music.note.list", title: String(localized: "This playlist is empty"),
                                message: platformText(mac: String(localized: "Right-click a song, album, or artist and choose “Add to Playlist”."), touch: String(localized: "Touch and hold a song, album, or artist and choose “Add to Playlist”.")))
                     .frame(height: 280)
-                    .listRowSeparator(.hidden)
+                    .hiddenListRowSeparator()
                     .listRowBackground(Color.clear)
             }
 
@@ -47,18 +47,18 @@ struct PlaylistView: View {
                     }
                 ))
                 .listRowInsets(EdgeInsets(top: 1, leading: Metrics.pagePadding - 12, bottom: 1, trailing: Metrics.pagePadding - 12))
-                .listRowSeparator(.hidden)
+                .hiddenListRowSeparator()
                 .listRowBackground(Color.clear)
             }
             .onMove(perform: move)
 
             Color.clear
                 .frame(height: 40)
-                .listRowSeparator(.hidden)
+                .hiddenListRowSeparator()
                 .listRowBackground(Color.clear)
         }
         .listStyle(.plain)
-        .scrollContentBackground(.hidden)
+        .hiddenScrollContentBackground()
         .scrollIndicators(.never)
         .ignoresSafeArea(edges: .top)
         .pullToRefresh {

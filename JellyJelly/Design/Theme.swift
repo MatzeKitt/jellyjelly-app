@@ -98,8 +98,9 @@ extension Color {
 
 @MainActor
 enum Metrics {
-    /// The side margin of pages; narrower on the iPhone's small screen.
-    static var pagePadding: CGFloat { isPhone ? 18 : 40 }
+    /// The side margin of pages; narrower on the iPhone's small screen, and on the TV, as wide as the
+    /// margin TVs may cut off.
+    static var pagePadding: CGFloat { isPhone ? 18 : (isTV ? 54 : 40) }
     nonisolated static let cardCorner: CGFloat = 12
     static var shelfSpacing: CGFloat { isPhone ? 12 : 18 }
     /// How far the Mac's hidden title bar reaches into a page, which fixed top paddings of pages include.
@@ -112,6 +113,18 @@ enum Metrics {
         false
         #endif
     }
+
+    nonisolated static var isTV: Bool {
+        #if os(tvOS)
+        true
+        #else
+        false
+        #endif
+    }
+
+    /// How much larger the TV draws the layout made for the Mac, so it reads from the couch: its 1920 × 1080
+    /// points hold a page laid out like a Mac window of 1280 × 720.
+    nonisolated static let tvScale: CGFloat = 1.5
 
     /// Scales a width designed for the Mac down for the iPhone.
     static func compact(_ width: CGFloat, phone: CGFloat) -> CGFloat {
