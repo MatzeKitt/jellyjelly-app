@@ -166,12 +166,20 @@ final class AppModel {
     var lastChange: ItemChange?
     var errorMessage: String?
     /// Bumped whenever content should be reloaded from the server.
-    var refreshGeneration = 0
+    var refreshGeneration = 0 {
+        didSet {
+            lastRefresh = .now
+        }
+    }
     /// Whether the server can't be reached. Pages then show what they showed before, limited to the downloads.
     private(set) var isOffline = false
 
     @ObservationIgnored private var reconnectTask: Task<Void, Never>?
     @ObservationIgnored private var pathMonitor: NWPathMonitor?
+    /// When pages last loaded from the server, so they reload once they're getting old.
+    @ObservationIgnored private var lastRefresh = Date.now
+    @ObservationIgnored private var refreshTimer: Task<Void, Never>?
+    @ObservationIgnored private var activationObserver: NSObjectProtocol?
 
     private var changeSequence = 0
 
@@ -287,6 +295,8 @@ final class AppModel {
             self?.offlineLibrary ?? OfflineLibrary()
         }
         watchNetwork()
+        lastRefresh = .now
+        scheduleRefreshes()
     }
 
     /// The downloads, standing in for the server while it can't be reached.
@@ -375,9 +385,73 @@ final class AppModel {
         }
     }
 
+    // MARK: - Refreshing
+
+    /// How long pages show what they loaded while the app stays open.
+    private static let refreshInterval: TimeInterval = 60 * 60
+    /// How old pages may get before they reload when the app comes back to the front.
+    private static let activationRefreshAge: TimeInterval = 5 * 60
+
+    /// Reloads pages every hour, and when the app comes back after a while, so new videos show up without asking.
+    private func scheduleRefreshes() {
+        if refreshTimer == nil {
+            refreshTimer = Task { [weak self] in
+                while !Task.isCancelled {
+                    guard let lastRefresh = self?.lastRefresh else {
+                        return
+                    }
+                    // A refresh skipped for now is tried again a minute later.
+                    let wait = max(lastRefresh.addingTimeInterval(Self.refreshInterval).timeIntervalSinceNow, 60)
+                    try? await Task.sleep(for: .seconds(wait))
+                    guard !Task.isCancelled else {
+                        return
+                    }
+                    self?.refreshIfOlder(than: Self.refreshInterval)
+                }
+            }
+        }
+        guard activationObserver == nil else {
+            return
+        }
+        #if os(macOS)
+        let notification = NSApplication.didBecomeActiveNotification
+        #else
+        let notification = UIApplication.didBecomeActiveNotification
+        #endif
+        activationObserver = NotificationCenter.default.addObserver(forName: notification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.applicationDidBecomeActive() }
+        }
+    }
+
+    private func applicationDidBecomeActive() {
+        if isOffline {
+            reconnect()
+        } else {
+            refreshIfOlder(than: Self.activationRefreshAge)
+        }
+    }
+
+    private func refreshIfOlder(than age: TimeInterval) {
+        // A video in the full player covers the pages, and closing it reloads them anyway.
+        guard phase == .signedIn, client != nil, !isOffline, !showsFullPlayer,
+              Date.now.timeIntervalSince(lastRefresh) >= age
+        else {
+            return
+        }
+        #if !os(macOS)
+        // Music keeps the app running in the background; coming back to the front reloads instead.
+        guard UIApplication.shared.applicationState != .background else {
+            return
+        }
+        #endif
+        refresh()
+    }
+
     func signOut() async {
         reconnectTask?.cancel()
         reconnectTask = nil
+        refreshTimer?.cancel()
+        refreshTimer = nil
         player?.close()
         // The saved queue and the albums and playlists to continue belong to this user.
         music.stop()
