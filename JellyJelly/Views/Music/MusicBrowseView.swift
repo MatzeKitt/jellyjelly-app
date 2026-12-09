@@ -67,6 +67,8 @@ struct MusicBrowseView: View {
     @State private var favoritesOnly = false
     @State private var filterText = ""
     @State private var letters: [String] = []
+    /// The query the items were loaded with.
+    @State private var loadedQueryKey: String?
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -113,7 +115,12 @@ struct MusicBrowseView: View {
     }
 
     private var reloadKey: String {
-        "\(section.rawValue)|\(sort.rawValue)|\(descending)|\(favoritesOnly)|\(filterText)|\(app.refreshGeneration)|\(app.playlistGeneration)"
+        "\(queryKey)|\(app.refreshGeneration)|\(app.playlistGeneration)"
+    }
+
+    /// What the items are fetched by. Unchanged on a refresh, which then keeps the page as long as it was.
+    private var queryKey: String {
+        "\(section.rawValue)|\(sort.rawValue)|\(descending)|\(favoritesOnly)|\(filterText)"
     }
 
     private var subtitle: String? {
@@ -253,7 +260,9 @@ struct MusicBrowseView: View {
 
     // MARK: - Loading
 
-    private func query(startIndex: Int) -> ItemQuery {
+    private var pageSize: Int { section == .songs ? 300 : 150 }
+
+    private func query(startIndex: Int, limit: Int) -> ItemQuery {
         var query = ItemQuery()
         switch section {
         case .albums:
@@ -278,7 +287,7 @@ struct MusicBrowseView: View {
         }
         query.searchTerm = filterText.count >= 2 ? filterText : nil
         query.startIndex = startIndex
-        query.limit = section == .songs ? 300 : 150
+        query.limit = limit
         return query
     }
 
@@ -289,7 +298,10 @@ struct MusicBrowseView: View {
         loading = true
         defer { loading = false }
         let start = reset ? 0 : items.count
-        let query = query(startIndex: start)
+        let key = queryKey
+        // A refresh fetches as many items as were loaded, so the page keeps its length and scroll position.
+        let limit = reset && key == loadedQueryKey ? max(items.count, pageSize) : pageSize
+        let query = query(startIndex: start, limit: limit)
         let result = section == .artists ? try? await client.albumArtists(query) : try? await client.items(query)
         guard var response = result else {
             loaded = true
@@ -300,6 +312,7 @@ struct MusicBrowseView: View {
         }
         if reset {
             items = response.items
+            loadedQueryKey = key
         } else {
             items += response.items
         }

@@ -11,6 +11,8 @@ struct ChannelView: View {
     @State private var unwatchedOnly = false
     @State private var oldestFirst = false
     @State private var loading = false
+    /// The query the videos were loaded with.
+    @State private var loadedQueryKey: String?
 
     init(channel: BaseItem) {
         _channel = State(initialValue: channel)
@@ -45,7 +47,7 @@ struct ChannelView: View {
         .pullToRefresh {
             await load(reset: true)
         }
-        .task(id: "\(unwatchedOnly)|\(oldestFirst)|\(app.refreshGeneration)") {
+        .task(id: "\(queryKey)|\(app.refreshGeneration)") {
             await load(reset: true)
         }
         .task(id: channel.id) {
@@ -190,12 +192,20 @@ struct ChannelView: View {
         .buttonStyle(.appPlain)
     }
 
+    /// What the videos are fetched by. Unchanged on a refresh, which then keeps the page as long as it was.
+    private var queryKey: String {
+        "\(unwatchedOnly)|\(oldestFirst)"
+    }
+
+    private static let pageSize = 60
+
     private func load(reset: Bool) async {
         guard let client = app.client, reset || (!loading && videos.count < total) else {
             return
         }
         loading = true
         defer { loading = false }
+        let key = queryKey
         var query = ItemQuery()
         query.parentId = channel.id
         query.includeItemTypes = [ItemType.episode, ItemType.video]
@@ -203,10 +213,14 @@ struct ChannelView: View {
         query.sortOrder = Array(repeating: oldestFirst ? "Ascending" : "Descending", count: query.sortBy.count)
         query.isPlayed = unwatchedOnly ? false : nil
         query.startIndex = reset ? 0 : videos.count
-        query.limit = 60
+        // A refresh fetches as many videos as were loaded, so the page keeps its length and scroll position.
+        query.limit = reset && key == loadedQueryKey ? max(videos.count, Self.pageSize) : Self.pageSize
         query.fields = ["Overview", "PrimaryImageAspectRatio", "DateCreated"]
         guard let response = try? await client.items(query) else {
             return
+        }
+        if reset {
+            loadedQueryKey = key
         }
         videos = reset ? response.items : videos + response.items
         total = response.totalRecordCount ?? videos.count

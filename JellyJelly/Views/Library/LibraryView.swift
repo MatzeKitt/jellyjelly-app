@@ -58,6 +58,8 @@ struct LibraryView: View {
     @State private var genres: [String] = []
     @State private var selectedGenres: Set<String> = []
     @State private var filterText = ""
+    /// The query the items were loaded with.
+    @State private var loadedQueryKey: String?
     @State private var letters: [String] = []
     /// For keeping the letter index below the header.
     @State private var headerHeight: CGFloat = 0
@@ -161,7 +163,12 @@ struct LibraryView: View {
     }
 
     private var reloadKey: String {
-        "\(library.id)|\(sort.rawValue)|\(descending)|\(unwatchedOnly)|\(favoritesOnly)|\(selectedGenres.sorted())|\(filterText)|\(app.refreshGeneration)"
+        "\(queryKey)|\(app.refreshGeneration)"
+    }
+
+    /// What the items are fetched by. Unchanged on a refresh, which then keeps the page as long as it was.
+    private var queryKey: String {
+        "\(library.id)|\(sort.rawValue)|\(descending)|\(unwatchedOnly)|\(favoritesOnly)|\(selectedGenres.sorted())|\(filterText)"
     }
 
     // MARK: - Header
@@ -325,7 +332,9 @@ struct LibraryView: View {
 
     // MARK: - Loading
 
-    private func query(startIndex: Int) -> ItemQuery {
+    private static let pageSize = 150
+
+    private func query(startIndex: Int, limit: Int) -> ItemQuery {
         var query = ItemQuery()
         query.parentId = library.id
         if isYouTube {
@@ -349,7 +358,7 @@ struct LibraryView: View {
         query.genres = Array(selectedGenres)
         query.searchTerm = filterText.count >= 2 ? filterText : nil
         query.startIndex = startIndex
-        query.limit = 150
+        query.limit = limit
         return query
     }
 
@@ -360,12 +369,16 @@ struct LibraryView: View {
         loading = true
         defer { loading = false }
         let start = reset ? 0 : items.count
-        guard let response = try? await client.items(query(startIndex: start)) else {
+        let key = queryKey
+        // A refresh fetches as many items as were loaded, so the page keeps its length and scroll position.
+        let limit = reset && key == loadedQueryKey ? max(items.count, Self.pageSize) : Self.pageSize
+        guard let response = try? await client.items(query(startIndex: start, limit: limit)) else {
             loaded = true
             return
         }
         if reset {
             items = response.items
+            loadedQueryKey = key
         } else {
             items += response.items
         }
