@@ -157,8 +157,10 @@ final class AppModel {
     var path: [Route] = []
 
     var player: PlayerModel?
-    /// Whether the player covers the main window, as opposed to playing in picture in picture.
-    var showsFullPlayer: Bool { player.map { !$0.isPictureInPicture } ?? false }
+    /// Whether the player shows in the app, full or as the mini player, as opposed to in picture in picture.
+    var showsPlayer: Bool { player.map { !$0.isPictureInPicture } ?? false }
+    /// Whether the player covers the main window, as opposed to playing in picture in picture or the mini player.
+    var showsFullPlayer: Bool { player.map { !$0.isPictureInPicture && !$0.isMiniPlayer } ?? false }
     var resumePrompt: PlayRequest?
     var downloadRequest: DownloadRequest?
     var lastChange: ItemChange?

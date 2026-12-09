@@ -45,7 +45,8 @@ struct RootView: View {
             }
             #endif
 
-            if let player = app.player, app.showsFullPlayer {
+            // The mini player is the same view, shrunk into the corner, so the video moves there in one piece.
+            if let player = app.player, app.showsPlayer {
                 PlayerView(model: player)
                     .platformCanvas()
                     .transition(.opacity)
@@ -57,7 +58,7 @@ struct RootView: View {
         .environment(\.topSafeArea, topSafeArea)
         #endif
         .animation(.easeInOut(duration: 0.25), value: app.phase)
-        .animation(.easeInOut(duration: 0.2), value: app.showsFullPlayer)
+        .animation(.easeInOut(duration: 0.2), value: app.showsPlayer)
         .animation(.easeInOut(duration: 0.18), value: app.resumePrompt?.id)
         .animation(.spring(response: 0.4, dampingFraction: 0.9), value: app.showsNowPlaying)
         .sheet(item: $app.playlistSheet) { request in
