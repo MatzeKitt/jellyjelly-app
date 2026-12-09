@@ -71,6 +71,8 @@ final class PlayerModel {
     private(set) var isFullScreen = false
     /// The video plays in a floating window while the main window is free for browsing.
     private(set) var isPictureInPicture = false
+    /// On touch screens, the video plays small in the lower corner while the app is free for browsing.
+    private(set) var isMiniPlayer = false
     private(set) var statsSections: [StatSection] = []
     private(set) var serverPlayMethod: String?
     private(set) var serverTranscoding: TranscodingInfo?
@@ -305,7 +307,7 @@ final class PlayerModel {
     }
 
     /// Width over height of the video stream, as reported by the server.
-    private var videoAspectRatio: CGFloat {
+    var videoAspectRatio: CGFloat {
         guard let video = mediaSource?.mediaStreams?.first(where: { $0.type == "Video" }),
               let width = video.width, let height = video.height, width > 0, height > 0
         else {
@@ -759,15 +761,16 @@ final class PlayerModel {
     // MARK: - Picture in picture
 
     var canUsePictureInPicture: Bool {
-        #if os(macOS)
-        true
-        #else
+        #if os(tvOS)
         SystemPictureInPicture.isSupported
+        #else
+        // On touch screens, the button opens the mini player.
+        true
         #endif
     }
 
     func togglePictureInPicture() {
-        if isPictureInPicture {
+        if isPictureInPicture || isMiniPlayer {
             exitPictureInPicture()
         } else {
             enterPictureInPicture()
@@ -822,8 +825,37 @@ final class PlayerModel {
         }
         userActivity()
     }
+    #elseif os(iOS)
+    /// Shrinks the video into the mini player in the lower corner, so the app is free for browsing.
+    ///
+    /// The system's picture in picture is left for switching to another app: the system decides where it
+    /// goes and what swiping it does, so swiping it away couldn't close the video.
+    func enterPictureInPicture(automatic: Bool = false) {
+        guard !isPictureInPicture, !isMiniPlayer, !closed else {
+            return
+        }
+        if case .failed = phase {
+            return
+        }
+        isMiniPlayer = true
+        isInteractingWithControls = false
+        hideControlsTask?.cancel()
+    }
+
+    /// Brings the video back into the full player, or from the system's picture in picture into the app.
+    func exitPictureInPicture(enterFullScreen: Bool = false) {
+        if isPictureInPicture {
+            pictureInPicture?.stop()
+            return
+        }
+        guard isMiniPlayer else {
+            return
+        }
+        isMiniPlayer = false
+        userActivity()
+    }
     #else
-    /// Hands the video to the system's picture in picture, so the app is free for browsing.
+    /// Hands the video to the system's picture in picture.
     func enterPictureInPicture(automatic: Bool = false) {
         guard !isPictureInPicture, !closed else {
             return
@@ -841,6 +873,9 @@ final class PlayerModel {
         }
         pictureInPicture?.stop()
     }
+    #endif
+
+    #if !os(macOS)
 
     private func setUpPictureInPicture() {
         let pip = SystemPictureInPicture(playerLayer: sharedPlayerView.playerLayer)
@@ -860,6 +895,8 @@ final class PlayerModel {
             }
             isPictureInPicture = false
             isAutomaticPictureInPicture = false
+            // Back from picture in picture, the video opens in the full player, also if it was in the mini player before.
+            isMiniPlayer = false
             userActivity()
         }
         pip.onDismiss = { [weak self] in

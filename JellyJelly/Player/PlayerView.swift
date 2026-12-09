@@ -9,21 +9,53 @@ struct PlayerView: View {
     @FocusState private var keyboardFocus: Bool
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    /// The whole screen, safe area included, and its safe area, which place the video and the mini player.
+    @State private var screen: CGSize = .zero
+    @State private var safeArea = EdgeInsets()
+    /// The video is being swiped down to shrink it into the mini player.
+    @State private var isDraggingVideo = false
+    @State private var dragOffset: CGSize = .zero
+    /// How far the swipe down has faded out the background, from 0 to 1.
+    @State private var fadeProgress: CGFloat = 0
+    /// Where the video keeps to the finger once the finger has reached it; until then the video lags behind.
+    @State private var grabOffset: CGSize?
+    /// How far the mini player has been dragged.
+    @State private var miniOffset: CGSize = .zero
     #elseif os(tvOS)
     @State private var chromeFocus: TVPlayerChrome.Control = .playPause
     #endif
 
     var body: some View {
         ZStack {
+            #if os(iOS)
+            touchVideo
+
+            // Outside the overlays, which fade out while the video is swiped down, so the swipe keeps going.
+            TouchGestureLayer(model: model)
+                .simultaneousGesture(swipeDownGesture)
+                .allowsHitTesting(!model.isMiniPlayer)
+            #else
             Color.black.ignoresSafeArea()
 
             // In picture in picture, the floating window owns the video view.
             VideoSurface(engineView: model.isPictureInPicture ? nil : model.engine?.videoView)
                 .ignoresSafeArea()
+            #endif
 
             // The TV scales the controls up, but not the video, which would lose its resolution.
             overlays
                 .platformCanvas()
+                #if os(iOS)
+                // While the video is dragged or in the mini player, only the video shows.
+                .opacity(overlayOpacity)
+                .allowsHitTesting(!model.isMiniPlayer)
+                #endif
+
+            #if os(iOS)
+            if model.isMiniPlayer {
+                miniPlayerTouchArea
+            }
+            #endif
         }
         #if !os(tvOS)
         .onContinuousHover { phase in
@@ -33,7 +65,7 @@ struct PlayerView: View {
         }
         #endif
         .animation(.easeInOut(duration: 0.2), value: model.showStats)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(colorScheme)
         #if os(macOS)
         .onAppear {
             // A text field left focused behind the player would swallow the playback keys.
@@ -55,10 +87,20 @@ struct PlayerView: View {
             }
         }
         #else
-        .statusBarHidden()
-        .persistentSystemOverlays(model.controlsVisible ? .automatic : .hidden)
-        // Shortcuts from a hardware keyboard, like on the Mac.
-        .focusable()
+        .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { safeArea = $0 }
+        .onGeometryChange(for: CGSize.self) { proxy in
+            let insets = proxy.safeAreaInsets
+            return CGSize(
+                width: proxy.size.width + insets.leading + insets.trailing,
+                height: proxy.size.height + insets.top + insets.bottom
+            )
+        } action: { screen = $0 }
+        // Moving into the mini player and back, also with the picture in picture button.
+        .animation(.spring(duration: 0.35), value: model.isMiniPlayer)
+        .statusBarHidden(!model.isMiniPlayer)
+        .persistentSystemOverlays(model.isMiniPlayer || model.controlsVisible ? .automatic : .hidden)
+        // Shortcuts from a hardware keyboard, like on the Mac, but not while browsing next to the mini player.
+        .focusable(!model.isMiniPlayer)
         .focusEffectDisabled()
         .focused($keyboardFocus)
         .onKeyPress(phases: .down) { press in
@@ -66,6 +108,9 @@ struct PlayerView: View {
         }
         .onAppear {
             keyboardFocus = true
+        }
+        .onChange(of: model.isMiniPlayer) { _, isMiniPlayer in
+            keyboardFocus = !isMiniPlayer
         }
         #endif
     }
@@ -85,8 +130,6 @@ struct PlayerView: View {
             if !model.controlsVisible {
                 TVRemoteLayer(model: model, chromeFocus: $chromeFocus)
             }
-            #else
-            TouchGestureLayer(model: model)
             #endif
 
             if let text = model.subtitleText {
@@ -159,6 +202,15 @@ struct PlayerView: View {
         .animation(.easeInOut(duration: 0.25), value: model.controlsVisible)
     }
 
+    /// The player is dark, except that the mini player leaves the app's pages as they are.
+    private var colorScheme: ColorScheme? {
+        #if os(iOS)
+        model.isMiniPlayer ? nil : .dark
+        #else
+        .dark
+        #endif
+    }
+
     /// Whether the screen is too small for the overlays at their full size, like the iPhone's in either orientation.
     private var isCompact: Bool {
         #if os(iOS)
@@ -197,6 +249,196 @@ struct PlayerView: View {
     }
 
     #if os(iOS)
+    /// Whether the video shows on its own, without the black background and the controls.
+    private var isVideoFloating: Bool { isDraggingVideo || model.isMiniPlayer }
+
+    /// The black background fades out with the swipe down, revealing the page below.
+    private var backgroundOpacity: CGFloat {
+        model.isMiniPlayer ? 0 : 1 - fadeProgress
+    }
+
+    /// The controls fade out faster than the background, so the video soon shows on its own.
+    private var overlayOpacity: CGFloat {
+        model.isMiniPlayer ? 0 : max(0, 1 - fadeProgress * 2.5)
+    }
+
+    /// The video on its own: filling the screen on black, following the finger while it's swiped down,
+    /// or small in the lower corner.
+    private var touchVideo: some View {
+        let frame = videoFrame
+        return ZStack(alignment: .topLeading) {
+            Color.black
+                .opacity(backgroundOpacity)
+
+            // In picture in picture, the system's floating window owns the video view.
+            VideoSurface(engineView: model.isPictureInPicture ? nil : model.engine?.videoView, cornerRadius: isVideoFloating ? 12 : 0)
+                // Before the screen is measured, the video fills it.
+                .frame(width: frame?.width, height: frame?.height)
+                .background {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(.black)
+                        .shadow(color: .black.opacity(model.isMiniPlayer ? 0.45 : 0), radius: 14, y: 4)
+                }
+                .offset(x: frame?.minX ?? 0, y: frame?.minY ?? 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+    }
+
+    /// Where the video shows on the screen, in the screen's coordinates.
+    private var videoFrame: CGRect? {
+        guard screen.width > 0, screen.height > 0 else {
+            return nil
+        }
+        if model.isMiniPlayer {
+            return miniPlayerFrame.offsetBy(dx: miniOffset.width, dy: miniOffset.height)
+        }
+        return fullVideoFrame.offsetBy(dx: dragOffset.width, dy: dragOffset.height)
+    }
+
+    /// The video fitted into the full screen, centered.
+    private var fullVideoFrame: CGRect {
+        let aspectRatio = model.videoAspectRatio
+        var size = CGSize(width: screen.width, height: screen.width / aspectRatio)
+        if size.height > screen.height {
+            size = CGSize(width: screen.height * aspectRatio, height: screen.height)
+        }
+        return CGRect(
+            x: (screen.width - size.width) / 2,
+            y: (screen.height - size.height) / 2,
+            width: size.width,
+            height: size.height
+        )
+    }
+
+    /// The mini player in the lower right corner, above the tab bar of the compact layout.
+    private var miniPlayerFrame: CGRect {
+        let aspectRatio = model.videoAspectRatio
+        let margin: CGFloat = 12
+        let isCompactLayout = horizontalSizeClass == .compact
+        // Two thirds of the iPhone's width, while leaving most of the height for the page.
+        let width = isCompactLayout
+            ? min(screen.width * 2 / 3, screen.height * 0.4 * aspectRatio)
+            : min(screen.width * 0.45, screen.height * 0.3 * aspectRatio, 360)
+        let height = width / aspectRatio
+        let tabBar: CGFloat = isCompactLayout ? 64 : 0
+        return CGRect(
+            x: screen.width - safeArea.trailing - margin - width,
+            y: screen.height - safeArea.bottom - tabBar - margin - height,
+            width: width,
+            height: height
+        )
+    }
+
+    /// Swiping down on the video shrinks it into the mini player. It starts on the video only, so dragging
+    /// the seek bar or scrolling the stats leaves the player where it is.
+    private var swipeDownGesture: some Gesture {
+        // The video moves on its own, so the swipe is measured on the screen.
+        DragGesture(minimumDistance: 20, coordinateSpace: .global)
+            .onChanged { value in
+                let translation = value.translation
+                // A swipe starting downward or diagonally down moves the video, one sideways or upward leaves it alone.
+                guard isDraggingVideo || translation.height > abs(translation.width) * 0.5 else {
+                    return
+                }
+                isDraggingVideo = true
+                follow(value)
+            }
+            .onEnded { value in
+                finishSwipeDown(value)
+            }
+    }
+
+    /// Moves the video slower than the finger until the finger reaches it, then keeps it under the finger.
+    private func follow(_ value: DragGesture.Value) {
+        let translation = value.translation
+        // The fade follows the finger, also while the video still lags behind it.
+        fadeProgress = min(1, max(0, translation.height) / 325)
+        if let grabOffset {
+            dragOffset = CGSize(width: translation.width + grabOffset.width, height: translation.height + grabOffset.height)
+            return
+        }
+        let lagging = CGSize(width: translation.width * 0.3, height: translation.height * 0.3)
+        dragOffset = lagging
+        if fullVideoFrame.offsetBy(dx: lagging.width, dy: lagging.height).contains(value.location) {
+            grabOffset = CGSize(width: lagging.width - translation.width, height: lagging.height - translation.height)
+        }
+    }
+
+    /// Shrinks the video into the mini player once it's swiped far or fast enough downward, otherwise lets it snap back.
+    private func finishSwipeDown(_ value: DragGesture.Value) {
+        guard isDraggingVideo else {
+            return
+        }
+        let translation = value.translation.height
+        let shrinks = translation > 120 || (value.velocity.height > 700 && translation > 0)
+        withAnimation(.spring(duration: 0.35)) {
+            isDraggingVideo = false
+            dragOffset = .zero
+            grabOffset = nil
+            fadeProgress = 0
+            if shrinks {
+                model.enterPictureInPicture()
+            }
+        }
+    }
+
+    /// Takes the touches on the mini player, everything around it goes to the pages below.
+    private var miniPlayerTouchArea: some View {
+        let frame = videoFrame ?? .zero
+        return Color.clear
+            .contentShape(.rect)
+            .frame(width: frame.width, height: frame.height)
+            .onTapGesture {
+                expandMiniPlayer()
+            }
+            .gesture(miniPlayerGesture)
+            .accessibilityElement()
+            .accessibilityLabel(model.title)
+            .accessibilityHint("Opens the player")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(named: "Close Player") { model.close() }
+            .offset(x: frame.minX, y: frame.minY)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .ignoresSafeArea()
+    }
+
+    /// The mini player follows the finger. Swiping it to the right closes it, swiping it up opens the full player.
+    private var miniPlayerGesture: some Gesture {
+        DragGesture(minimumDistance: 10, coordinateSpace: .global)
+            .onChanged { value in
+                miniOffset = value.translation
+            }
+            .onEnded { value in
+                let translation = value.translation
+                let velocity = value.velocity
+                let towardRight = translation.width > abs(translation.height) * 0.5
+                let upward = -translation.height > abs(translation.width) * 0.5
+                if towardRight, translation.width > 60 || velocity.width > 500 {
+                    // It leaves the screen to the right.
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        miniOffset.width = screen.width - miniPlayerFrame.minX
+                    } completion: {
+                        model.close()
+                    }
+                } else if upward, translation.height < -60 || velocity.height < -500 {
+                    expandMiniPlayer()
+                } else {
+                    withAnimation(.spring(duration: 0.3)) {
+                        miniOffset = .zero
+                    }
+                }
+            }
+    }
+
+    private func expandMiniPlayer() {
+        withAnimation(.spring(duration: 0.35)) {
+            miniOffset = .zero
+            model.exitPictureInPicture()
+        }
+    }
+
     private func handle(_ press: KeyPress) -> Bool {
         // Command shortcuts belong to the menu bar.
         guard !press.modifiers.contains(.command) else {
@@ -254,14 +496,18 @@ struct VideoSurface: NSViewRepresentable {
 #else
 struct VideoSurface: UIViewRepresentable {
     var engineView: UIView?
+    var cornerRadius: CGFloat = 0
 
     func makeUIView(context: Context) -> UIView {
         let container = UIView()
         container.backgroundColor = .black
+        container.clipsToBounds = true
+        container.layer.cornerCurve = .continuous
         return container
     }
 
     func updateUIView(_ container: UIView, context: Context) {
+        container.layer.cornerRadius = cornerRadius
         guard container.subviews.first !== engineView else {
             return
         }
