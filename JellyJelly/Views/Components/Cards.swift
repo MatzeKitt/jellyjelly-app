@@ -671,15 +671,18 @@ struct ChannelTile: View {
 
 struct AccentButtonStyle: ButtonStyle {
     var prominent = true
+    /// How large the button is drawn, as a factor of its usual size.
+    var size: CGFloat = 1
     @Environment(\.palette) private var palette
 
     func makeBody(configuration: Configuration) -> some View {
-        AccentButtonBody(configuration: configuration, prominent: prominent, palette: palette)
+        AccentButtonBody(configuration: configuration, prominent: prominent, size: size, palette: palette)
     }
 
     private struct AccentButtonBody: View {
         let configuration: Configuration
         let prominent: Bool
+        let size: CGFloat
         let palette: Palette
         #if os(tvOS)
         @Environment(\.isFocused) private var hovering
@@ -689,10 +692,10 @@ struct AccentButtonStyle: ButtonStyle {
 
         var body: some View {
             configuration.label
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: 14 * size, weight: .semibold))
                 .foregroundStyle(foreground)
-                .padding(.horizontal, 20)
-                .padding(.vertical, 11)
+                .padding(.horizontal, 20 * size)
+                .padding(.vertical, 11 * size)
                 .background {
                     Capsule().fill(background)
                 }

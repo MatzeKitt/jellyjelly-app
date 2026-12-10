@@ -1140,53 +1140,56 @@ private struct UpNextCard: View {
         ViewThatFits(in: .horizontal) {
             if compact {
                 // Low, so that it stays clear of the transport controls on a phone in landscape.
-                HStack(spacing: 12) {
+                HStack(spacing: 12 * Self.size) {
                     thumbnail
                     details
                     buttons
                 }
             } else {
-                HStack(spacing: 14) {
+                HStack(spacing: 14 * Self.size) {
                     thumbnail
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 6 * Self.size) {
                         details
                         buttons
                     }
                 }
             }
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 10 * Self.size) {
+                HStack(spacing: 12 * Self.size) {
                     thumbnail
                     details
                 }
                 buttons
             }
         }
-        .padding(compact ? 10 : 14)
-        .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(0.12)))
+        .padding((compact ? 10 : 14) * Self.size)
+        .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 16 * Self.size, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16 * Self.size, style: .continuous).strokeBorder(.white.opacity(0.12)))
     }
+
+    /// The TV draws the card smaller, so it doesn't take over the picture.
+    private static let size: CGFloat = Metrics.isTV ? 0.75 : 1
 
     private var thumbnail: some View {
         RemoteImage(url: app.client?.thumbURL(item, width: compact ? 240 : 400))
-            .frame(width: compact ? 96 : 160, height: compact ? 54 : 90)
-            .clipShape(RoundedRectangle(cornerRadius: compact ? 6 : 8, style: .continuous))
+            .frame(width: (compact ? 96 : 160) * Self.size, height: (compact ? 54 : 90) * Self.size)
+            .clipShape(RoundedRectangle(cornerRadius: (compact ? 6 : 8) * Self.size, style: .continuous))
     }
 
     private var details: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 6 * Self.size) {
             Text("UP NEXT · \(Int(remaining.rounded()))s")
-                .font(.system(size: 10, weight: .heavy))
-                .tracking(1)
+                .font(.system(size: 10 * Self.size, weight: .heavy))
+                .tracking(Self.size)
                 .foregroundStyle(palette.accent)
                 .lineLimit(1)
             Text(item.displayName)
-                .font(.system(size: 14, weight: .bold))
+                .font(.system(size: 14 * Self.size, weight: .bold))
                 .lineLimit(2)
-                .frame(maxWidth: 220, alignment: .leading)
+                .frame(maxWidth: 220 * Self.size, alignment: .leading)
             if let series = item.seriesName {
                 Text(series)
-                    .font(.system(size: 12))
+                    .font(.system(size: 12 * Self.size))
                     .foregroundStyle(.white.opacity(0.6))
                     .lineLimit(1)
             }
@@ -1194,11 +1197,11 @@ private struct UpNextCard: View {
     }
 
     private var buttons: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 8 * Self.size) {
             Button("Play Now", action: onPlay)
-                .buttonStyle(AccentButtonStyle())
+                .buttonStyle(AccentButtonStyle(size: Self.size))
             Button("Cancel", action: onCancel)
-                .buttonStyle(AccentButtonStyle(prominent: false))
+                .buttonStyle(AccentButtonStyle(prominent: false, size: Self.size))
         }
         .lineLimit(1)
         // The labels keep to one line; the card moves the buttons below when they don't fit beside the thumbnail.
