@@ -5,6 +5,8 @@ struct PlayerView: View {
 
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
+    /// Which overlay has the remote's focus on the TV.
+    @FocusState private var overlayFocus: OverlayFocus?
     #if os(iOS)
     @FocusState private var keyboardFocus: Bool
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -132,7 +134,8 @@ struct PlayerView: View {
             #elseif os(tvOS)
             // Takes the remote while the controls are hidden.
             if !model.controlsVisible {
-                TVRemoteLayer(model: model, chromeFocus: $chromeFocus)
+                TVRemoteLayer(model: model, chromeFocus: $chromeFocus, focusOverlay: focusOverlay)
+                    .focused($overlayFocus, equals: .remote)
             }
             #endif
 
@@ -160,7 +163,7 @@ struct PlayerView: View {
             #elseif os(tvOS)
             // Hidden controls leave the hierarchy, so the focus can't stay on one of them.
             if model.controlsVisible {
-                TVPlayerChrome(model: model, initialFocus: chromeFocus)
+                TVPlayerChrome(model: model, initialFocus: chromeFocus, overlayFocused: isOverlayFocused)
                     .transition(.opacity)
             }
             #else
@@ -185,17 +188,43 @@ struct PlayerView: View {
                     SkipSegmentButton(segment: segment) {
                         model.skipActiveSegment()
                     }
+                    .focused($overlayFocus, equals: .skip)
                     .transition(.opacity.combined(with: .move(edge: .trailing)))
                 }
                 if let next = model.upNext {
-                    UpNextCard(item: next, remaining: model.remaining, compact: isCompact) {
+                    UpNextCard(item: next, remaining: model.remaining, compact: isCompact, focus: $overlayFocus) {
                         model.playNext()
                     } onCancel: {
                         model.dismissUpNext()
                     }
+                    #if os(tvOS)
+                    .onAppear {
+                        // Ready to play what's next with a click, unless a menu of the controls is open.
+                        if !model.isInteractingWithControls {
+                            overlayFocus = .playNext
+                        }
+                    }
+                    #endif
                     .transition(.opacity.combined(with: .move(edge: .trailing)))
                 }
             }
+            #if os(tvOS)
+            .onMoveCommand { direction in
+                // Down leaves the overlays for the controls, at play and pause. With the controls showing, the focus
+                // moves on to the timeline by itself. From the skip button, down first reaches Up Next below it.
+                guard direction == .down, isOverlayFocused, !model.controlsVisible,
+                      overlayFocus != .skip || model.upNext == nil
+                else {
+                    return
+                }
+                DispatchQueue.main.async {
+                    // Let go of the overlay first, so the controls take the focus as they show.
+                    overlayFocus = nil
+                    chromeFocus = .playPause
+                    model.userActivity()
+                }
+            }
+            #endif
             .padding(.horizontal, isCompact ? 16 : Self.cornerInset)
             .padding(.bottom, model.controlsVisible ? Self.bottomControlsHeight : Self.cornerInset + 8)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
@@ -204,6 +233,22 @@ struct PlayerView: View {
             .animation(.easeInOut(duration: 0.25), value: model.controlsVisible)
         }
         .animation(.easeInOut(duration: 0.25), value: model.controlsVisible)
+    }
+
+    /// Whether the skip button or Up Next has the focus.
+    private var isOverlayFocused: Bool {
+        overlayFocus != nil && overlayFocus != .remote
+    }
+
+    /// Moves the focus to Up Next or the skip button, while one shows.
+    private var focusOverlay: (() -> Void)? {
+        if model.upNext != nil {
+            return { overlayFocus = .playNext }
+        }
+        if model.activeSegment != nil {
+            return { overlayFocus = .skip }
+        }
+        return nil
     }
 
     /// The player is dark, except that the mini player leaves the app's pages as they are.
@@ -1124,11 +1169,21 @@ private struct SkipSegmentButton: View {
     }
 }
 
+/// What in the player's overlays has the remote's focus on the TV: the layer taking the remote's presses
+/// while the controls are hidden, the skip button, or a button of Up Next.
+private enum OverlayFocus: Hashable {
+    case remote
+    case skip
+    case playNext
+    case cancelNext
+}
+
 private struct UpNextCard: View {
     var item: BaseItem
     var remaining: Double
     /// Whether the screen is small, like the iPhone's, which gets a smaller thumbnail.
     var compact = false
+    var focus: FocusState<OverlayFocus?>.Binding
     var onPlay: () -> Void
     var onCancel: () -> Void
 
@@ -1200,8 +1255,10 @@ private struct UpNextCard: View {
         HStack(spacing: 8 * Self.size) {
             Button("Play Now", action: onPlay)
                 .buttonStyle(AccentButtonStyle(size: Self.size))
+                .focused(focus, equals: .playNext)
             Button("Cancel", action: onCancel)
                 .buttonStyle(AccentButtonStyle(prominent: false, size: Self.size))
+                .focused(focus, equals: .cancelNext)
         }
         .lineLimit(1)
         // The labels keep to one line; the card moves the buttons below when they don't fit beside the thumbnail.
