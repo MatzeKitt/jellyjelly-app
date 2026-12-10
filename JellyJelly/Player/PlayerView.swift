@@ -42,10 +42,14 @@ struct PlayerView: View {
                 .ignoresSafeArea()
             #endif
 
-            // The TV scales the controls up, but not the video, which would lose its resolution.
             overlays
-                .platformCanvas()
-                #if os(iOS)
+                #if os(tvOS)
+                // Unlike the pages, the TV draws the controls at their own size: scaled up over the video, they blur.
+                // Text without a font of its own reads at the Mac's size, as on the pages.
+                .font(.system(size: 13))
+                // Keeps the overlays off the screen's edges, which the player otherwise reaches; backgrounds still fill the screen.
+                .safeAreaPadding(EdgeInsets(top: 30, leading: 40, bottom: 30, trailing: 40))
+                #elseif os(iOS)
                 // While the video is dragged or in the mini player, only the video shows.
                 .opacity(overlayOpacity)
                 .allowsHitTesting(!model.isMiniPlayer)
@@ -170,7 +174,7 @@ struct PlayerView: View {
                 StatsOverlay(model: model)
                     .padding(.top, Self.statsTop)
                     .padding(.bottom, Self.statsBottom)
-                    .padding(.horizontal, isCompact ? 16 : 24)
+                    .padding(.horizontal, isCompact ? 16 : Self.statsInset)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .transition(.opacity.combined(with: .move(edge: .trailing)))
             }
@@ -192,8 +196,8 @@ struct PlayerView: View {
                     .transition(.opacity.combined(with: .move(edge: .trailing)))
                 }
             }
-            .padding(.horizontal, isCompact ? 16 : 32)
-            .padding(.bottom, model.controlsVisible ? Self.bottomControlsHeight : 40)
+            .padding(.horizontal, isCompact ? 16 : Self.cornerInset)
+            .padding(.bottom, model.controlsVisible ? Self.bottomControlsHeight : Self.cornerInset + 8)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             .animation(.spring(response: 0.35), value: model.activeSegment?.id)
             .animation(.spring(response: 0.35), value: model.upNext?.id)
@@ -221,13 +225,32 @@ struct PlayerView: View {
     }
 
     /// How far the overlays at the bottom keep above the screen's edge to stay clear of the visible controls.
+    /// On the TV, the overlays already keep within the safe area, like the controls.
     private static var bottomControlsHeight: CGFloat {
         #if os(iOS)
         84
         #elseif os(tvOS)
-        120
+        100
         #else
         140
+        #endif
+    }
+
+    /// How far the skip button and Up Next keep from the screen's side, and from its bottom with the controls hidden.
+    private static var cornerInset: CGFloat {
+        #if os(tvOS)
+        0
+        #else
+        32
+        #endif
+    }
+
+    /// How far the stats keep from the screen's side.
+    private static var statsInset: CGFloat {
+        #if os(tvOS)
+        0
+        #else
+        24
         #endif
     }
 
@@ -235,6 +258,8 @@ struct PlayerView: View {
     private static var statsTop: CGFloat {
         #if os(iOS)
         60
+        #elseif os(tvOS)
+        56
         #else
         78
         #endif
@@ -972,7 +997,7 @@ private struct SubtitleOverlay: View {
         VStack {
             Spacer()
             Text(text)
-                .font(.system(size: 30 * scale, weight: .semibold))
+                .font(.system(size: 30 * scale * Self.textScale, weight: .semibold))
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
                 .shadow(color: .black, radius: 2)
@@ -981,10 +1006,18 @@ private struct SubtitleOverlay: View {
                 .padding(.vertical, 6)
                 .background(.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 6))
                 .padding(.horizontal, 80)
-                .padding(.bottom, raised ? 150 : 60)
+                .padding(.bottom, raised ? Self.raisedBottom : Self.bottom)
                 .animation(.easeInOut(duration: 0.25), value: raised)
         }
     }
+
+    /// The TV draws subtitles larger, to read from the couch, though not the controls around them.
+    private static let textScale: CGFloat = Metrics.isTV ? Metrics.tvScale : 1
+
+    /// How far the subtitles keep from the bottom, above the controls when they're visible.
+    /// The TV's safe area already keeps them clear of the edge.
+    private static let bottom: CGFloat = Metrics.isTV ? 20 : 60
+    private static let raisedBottom: CGFloat = Metrics.isTV ? 110 : 150
 }
 
 private struct BufferingIndicator: View {
