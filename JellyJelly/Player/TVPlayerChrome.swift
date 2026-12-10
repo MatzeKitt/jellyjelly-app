@@ -3,10 +3,13 @@ import SwiftUI
 
 /// Takes the Siri Remote while the player's controls are hidden. Clicking skips the segment or plays what's next
 /// while one is offered, and otherwise plays or pauses; left and right skip 10 seconds, and up or down show the controls.
+/// While an overlay like Up Next shows, up moves the focus to it instead, and down from it shows the controls.
 struct TVRemoteLayer: View {
     var model: PlayerModel
     /// What the controls focus once they show: the timeline after skipping, so the next press skips again.
     @Binding var chromeFocus: TVPlayerChrome.Control
+    /// Moves the focus to the overlay showing, if there is one.
+    var focusOverlay: (() -> Void)?
 
     var body: some View {
         Button {
@@ -32,6 +35,8 @@ struct TVRemoteLayer: View {
             case .right:
                 chromeFocus = .seekBar
                 model.skip(by: 10)
+            case .up where focusOverlay != nil:
+                focusOverlay?()
             default:
                 chromeFocus = .playPause
                 model.userActivity()
@@ -59,6 +64,8 @@ struct TVPlayerChrome: View {
 
     var model: PlayerModel
     var initialFocus: Control
+    /// Whether an overlay like Up Next has the focus, which it keeps when the controls show.
+    var overlayFocused = false
 
     private static let buttonSize: CGFloat = 32
 
@@ -72,16 +79,25 @@ struct TVPlayerChrome: View {
             controls
         }
         .onAppear {
-            focus = initialFocus
+            if !overlayFocused {
+                focus = initialFocus
+            }
         }
-        .onChange(of: focus) { _, focus in
-            // An open menu takes the focus, and the controls stay until it closes.
-            model.isInteractingWithControls = focus == nil
-            model.userActivity()
+        .onChange(of: focus) {
+            updateInteraction()
+        }
+        .onChange(of: overlayFocused) {
+            updateInteraction()
         }
         .onDisappear {
             model.isInteractingWithControls = false
         }
+    }
+
+    /// An open menu takes the focus, and the controls stay until it closes. An overlay taking it lets them hide.
+    private func updateInteraction() {
+        model.isInteractingWithControls = focus == nil && !overlayFocused
+        model.userActivity()
     }
 
     private var header: some View {
