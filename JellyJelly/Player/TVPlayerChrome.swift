@@ -71,7 +71,6 @@ struct TVPlayerChrome: View {
             Spacer(minLength: 0)
             controls
         }
-        .ignoresSafeArea()
         .onAppear {
             focus = initialFocus
         }
@@ -109,10 +108,9 @@ struct TVPlayerChrome: View {
                     .background(.white.opacity(0.12), in: Capsule())
             }
         }
-        .padding(.horizontal, Metrics.pagePadding)
-        .padding(.top, 30)
+        // The safe area keeps the controls clear of the screen's edges, and the gradients reach past it.
         .padding(.bottom, 50)
-        .background(LinearGradient(colors: [.black.opacity(0.75), .clear], startPoint: .top, endPoint: .bottom))
+        .background(LinearGradient(colors: [.black.opacity(0.75), .clear], startPoint: .top, endPoint: .bottom), ignoresSafeAreaEdges: .all)
     }
 
     private var controls: some View {
@@ -195,10 +193,8 @@ struct TVPlayerChrome: View {
                 }
             }
         }
-        .padding(.horizontal, Metrics.pagePadding)
         .padding(.top, 50)
-        .padding(.bottom, 34)
-        .background(LinearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .top, endPoint: .bottom))
+        .background(LinearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .top, endPoint: .bottom), ignoresSafeAreaEdges: .all)
     }
 
     private func button(_ control: Control, systemImage: String, label: LocalizedStringKey, active: Bool = false, action: @escaping () -> Void) -> some View {
