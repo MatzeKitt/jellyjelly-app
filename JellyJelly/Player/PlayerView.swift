@@ -336,24 +336,25 @@ struct PlayerView: View {
     /// or small in the lower corner.
     private var touchVideo: some View {
         let frame = videoFrame
-        return ZStack(alignment: .topLeading) {
-            Color.black
-                .opacity(backgroundOpacity)
-
-            // In picture in picture, the system's floating window owns the video view.
-            VideoSurface(engineView: model.isPictureInPicture ? nil : model.engine?.videoView, cornerRadius: isVideoFloating ? 12 : 0)
-                // Before the screen is measured, the video fills it.
-                .frame(width: frame?.width, height: frame?.height)
-                .background {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(.black)
-                        .shadow(color: .black.opacity(model.isMiniPlayer ? 0.45 : 0), radius: 14, y: 4)
-                }
-                .offset(x: frame?.minX ?? 0, y: frame?.minY ?? 0)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
+        // In an overlay, the video's size leaves the player's size alone. Right after a rotation, the video still has
+        // the size for the screen before, which would otherwise stretch the player beyond the screen, cut it off at
+        // the top and bottom, and be measured as the screen in turn, so the wrong size would stay.
+        return Color.black
+            .opacity(backgroundOpacity)
+            .overlay(alignment: .topLeading) {
+                // In picture in picture, the system's floating window owns the video view.
+                VideoSurface(engineView: model.isPictureInPicture ? nil : model.engine?.videoView, cornerRadius: isVideoFloating ? 12 : 0)
+                    // Before the screen is measured, the video fills it.
+                    .frame(width: frame?.width, height: frame?.height)
+                    .background {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(.black)
+                            .shadow(color: .black.opacity(model.isMiniPlayer ? 0.45 : 0), radius: 14, y: 4)
+                    }
+                    .offset(x: frame?.minX ?? 0, y: frame?.minY ?? 0)
+            }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
     }
 
     /// Where the video shows on the screen, in the screen's coordinates.
@@ -457,20 +458,23 @@ struct PlayerView: View {
     /// Takes the touches on the mini player, everything around it goes to the pages below.
     private var miniPlayerTouchArea: some View {
         let frame = videoFrame ?? .zero
+        // In an overlay, like the video, so it leaves the player's size alone.
         return Color.clear
-            .contentShape(.rect)
-            .frame(width: frame.width, height: frame.height)
-            .onTapGesture {
-                expandMiniPlayer()
+            .overlay(alignment: .topLeading) {
+                Color.clear
+                    .contentShape(.rect)
+                    .frame(width: frame.width, height: frame.height)
+                    .onTapGesture {
+                        expandMiniPlayer()
+                    }
+                    .gesture(miniPlayerGesture)
+                    .accessibilityElement()
+                    .accessibilityLabel(model.title)
+                    .accessibilityHint("Opens the player")
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction(named: "Close Player") { model.close() }
+                    .offset(x: frame.minX, y: frame.minY)
             }
-            .gesture(miniPlayerGesture)
-            .accessibilityElement()
-            .accessibilityLabel(model.title)
-            .accessibilityHint("Opens the player")
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction(named: "Close Player") { model.close() }
-            .offset(x: frame.minX, y: frame.minY)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .ignoresSafeArea()
     }
 
