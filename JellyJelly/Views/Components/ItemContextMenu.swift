@@ -210,4 +210,9 @@ extension Array where Element == BaseItem {
         }
         self[index].userData = change.userData ?? self[index].userData
     }
+
+    /// The favorites, then everything else, each in the order they were in.
+    var favoritesFirst: [BaseItem] {
+        filter(\.isFavorite) + filter { !$0.isFavorite }
+    }
 }

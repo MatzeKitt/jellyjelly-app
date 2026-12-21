@@ -685,6 +685,9 @@ final class AppModel {
     func announce(_ itemId: String, _ data: UserItemData?) {
         changeSequence += 1
         lastChange = ItemChange(itemId: itemId, userData: data, sequence: changeSequence)
+        // The channels and playlists show favorites first, so a favorite toggled anywhere moves them right away.
+        channels.apply(lastChange)
+        musicPlaylists.apply(lastChange)
         music.apply(itemId, data)
     }
 
