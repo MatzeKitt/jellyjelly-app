@@ -187,6 +187,9 @@ final class AppSettings {
     var hardwareDecoding: Bool { didSet { defaults.set(hardwareDecoding, forKey: "hardwareDecoding") } }
     var autoplayNext: Bool { didSet { defaults.set(autoplayNext, forKey: "autoplayNext") } }
     var segmentSkip: SegmentSkipMode { didSet { defaults.set(segmentSkip.rawValue, forKey: "segmentSkip") } }
+    /// Seconds the skip buttons and shortcuts of the video player jump back and forward.
+    var videoSkipBack: Double { didSet { defaults.set(videoSkipBack, forKey: "videoSkipBack") } }
+    var videoSkipForward: Double { didSet { defaults.set(videoSkipForward, forKey: "videoSkipForward") } }
     var openPlayerFullScreen: Bool { didSet { defaults.set(openPlayerFullScreen, forKey: "openPlayerFullScreen") } }
     /// Moves a playing video into picture in picture while another app is active.
     var autoPictureInPicture: Bool { didSet { defaults.set(autoPictureInPicture, forKey: "autoPictureInPicture") } }
@@ -216,6 +219,8 @@ final class AppSettings {
             "hardwareDecoding": true,
             "allowTranscoding": false,
             "autoplayNext": true,
+            "videoSkipBack": 10.0,
+            "videoSkipForward": 10.0,
             "openPlayerFullScreen": false,
             "autoPictureInPicture": true,
             "showStatsOnStart": false,
@@ -248,6 +253,8 @@ final class AppSettings {
         hardwareDecoding = defaults.bool(forKey: "hardwareDecoding")
         autoplayNext = defaults.bool(forKey: "autoplayNext")
         segmentSkip = SegmentSkipMode(rawValue: defaults.string(forKey: "segmentSkip") ?? "") ?? .button
+        videoSkipBack = defaults.double(forKey: "videoSkipBack")
+        videoSkipForward = defaults.double(forKey: "videoSkipForward")
         openPlayerFullScreen = defaults.bool(forKey: "openPlayerFullScreen")
         autoPictureInPicture = defaults.bool(forKey: "autoPictureInPicture")
         showStatsOnStart = defaults.bool(forKey: "showStatsOnStart")
@@ -262,6 +269,13 @@ final class AppSettings {
         audiobookSkipBack = defaults.double(forKey: "audiobookSkipBack")
         audiobookSkipForward = defaults.double(forKey: "audiobookSkipForward")
         sidebarCollapsed = defaults.bool(forKey: "sidebarCollapsed")
+    }
+
+    /// The SF Symbol for skipping by an interval, with the number in it where one exists.
+    static func skipSymbol(_ seconds: Double, forward: Bool) -> String {
+        let base = forward ? "goforward" : "gobackward"
+        let value = Int(seconds)
+        return [5, 10, 15, 30, 45, 60, 75, 90].contains(value) ? "\(base).\(value)" : base
     }
 }
 

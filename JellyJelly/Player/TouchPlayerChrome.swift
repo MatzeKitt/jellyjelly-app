@@ -2,22 +2,22 @@
 import AVKit
 import SwiftUI
 
-/// Taps on the video: one shows or hides the controls, two on the left or right half skip 10 seconds.
+/// Taps on the video: one shows or hides the controls, two on the left or right half skip back or forward.
 struct TouchGestureLayer: View {
     var model: PlayerModel
 
     var body: some View {
         HStack(spacing: 0) {
-            side(by: -10)
-            side(by: 10)
+            side { model.skipBack() }
+            side { model.skipForward() }
         }
         .ignoresSafeArea()
     }
 
-    private func side(by seconds: Double) -> some View {
+    private func side(skip: @escaping () -> Void) -> some View {
         Color.clear
             .contentShape(Rectangle())
-            .onTapGesture(count: 2) { model.skip(by: seconds) }
+            .onTapGesture(count: 2, perform: skip)
             .onTapGesture(count: 1) {
                 if model.controlsVisible {
                     model.hideControls()
@@ -92,13 +92,15 @@ struct TouchPlayerChrome: View {
 
     private var transport: some View {
         HStack(spacing: sizeClass == .compact ? 44 : 64) {
-            transportButton("gobackward.10", size: 28, label: "Back 10 Seconds") { model.skip(by: -10) }
+            transportButton(AppSettings.skipSymbol(model.skipBackSeconds, forward: false), size: 28,
+                            label: "Back \(Int(model.skipBackSeconds)) Seconds") { model.skipBack() }
             transportButton(model.isPaused ? "play.fill" : "pause.fill", size: 44, label: model.isPaused ? "Play" : "Pause") {
                 model.togglePause()
             }
             // The buffering indicator takes the middle while loading.
             .opacity(model.isBuffering ? 0 : 1)
-            transportButton("goforward.10", size: 28, label: "Forward 10 Seconds") { model.skip(by: 10) }
+            transportButton(AppSettings.skipSymbol(model.skipForwardSeconds, forward: true), size: 28,
+                            label: "Forward \(Int(model.skipForwardSeconds)) Seconds") { model.skipForward() }
         }
     }
 

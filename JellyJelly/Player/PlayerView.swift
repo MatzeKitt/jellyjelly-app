@@ -665,8 +665,10 @@ private struct PlayerChrome: View {
                 .buttonStyle(.appPlain)
                 .help(model.isPaused ? "Play (Space)" : "Pause (Space)")
 
-                PlayerIconButton(systemImage: "gobackward.10", help: "Back 10 Seconds (←)") { model.skip(by: -10) }
-                PlayerIconButton(systemImage: "goforward.10", help: "Forward 10 Seconds (→)") { model.skip(by: 10) }
+                PlayerIconButton(systemImage: AppSettings.skipSymbol(model.skipBackSeconds, forward: false),
+                                 help: "Back \(Int(model.skipBackSeconds)) Seconds (←)") { model.skipBack() }
+                PlayerIconButton(systemImage: AppSettings.skipSymbol(model.skipForwardSeconds, forward: true),
+                                 help: "Forward \(Int(model.skipForwardSeconds)) Seconds (→)") { model.skipForward() }
                 if !model.queue.isEmpty {
                     PlayerIconButton(systemImage: "forward.end.fill", help: "Next (N)") { model.playNext() }
                 }

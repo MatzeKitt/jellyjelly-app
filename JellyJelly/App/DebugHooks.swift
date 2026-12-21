@@ -12,7 +12,7 @@ import SwiftUI
 /// command string. In the iOS Simulator, write the commands, one per line, to `tmp/debug-command.txt` in the
 /// app's data container and post the Darwin notification of the same name:
 /// `xcrun simctl spawn booted notifyutil -p media.kitt.JellyJelly.debug`. Commands are e.g. `snapshot /tmp/shot.png`, `section subscriptions`, `open <itemId>`,
-/// `play <itemId>`, `player pause|resume|stats|next|close|pip|seek <seconds>`, `download <itemId>`,
+/// `play <itemId>`, `player pause|resume|stats|next|close|pip|back|forward|seek <seconds>`, `download <itemId>`,
 /// `remove-download <itemId>`, `music play|shuffle|next|<itemId>…`, `book open|play|start-over|chapter|skip|seek|rate|sleep|finished…`,
 /// `audiobooks <libraryId> /tmp/books.json`, `items <parentId> <type> /tmp/items.txt`, `state /tmp/state.json`.
 @MainActor
@@ -138,6 +138,8 @@ enum DebugHooks {
             case "next": player.playNext()
             case "close": player.close()
             case "seek": player.seek(to: Double(sub.last ?? "0") ?? 0)
+            case "back": player.skipBack()
+            case "forward": player.skipForward()
             case "subtitle": player.selectSubtitle(sub.count > 1 ? sub[1] : nil)
             case "show": player.userActivity()
             case "pip": player.togglePictureInPicture()

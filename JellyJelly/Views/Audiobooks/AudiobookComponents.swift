@@ -343,15 +343,6 @@ struct SleepTimerLabel: View {
     }
 }
 
-extension AppSettings {
-    /// The SF Symbol for skipping by an interval, with the number in it where one exists.
-    static func skipSymbol(_ seconds: Double, forward: Bool) -> String {
-        let base = forward ? "goforward" : "gobackward"
-        let value = Int(seconds)
-        return [5, 10, 15, 30, 45, 60, 75, 90].contains(value) ? "\(base).\(value)" : base
-    }
-}
-
 // MARK: - Chapters
 
 /// A chapter in a list: number or playing indicator, title, start time, and length. Chapters already

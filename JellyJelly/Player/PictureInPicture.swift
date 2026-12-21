@@ -293,11 +293,13 @@ private struct PictureInPictureView: View {
             .frame(maxHeight: .infinity, alignment: .top)
 
             HStack(spacing: 22) {
-                centerButton("gobackward.10", size: 18, help: "Back 10 Seconds (←)") { model.skip(by: -10) }
+                centerButton(AppSettings.skipSymbol(model.skipBackSeconds, forward: false), size: 18,
+                             help: "Back \(Int(model.skipBackSeconds)) Seconds (←)") { model.skipBack() }
                 centerButton(model.isPaused ? "play.fill" : "pause.fill", size: 28, help: model.isPaused ? "Play (Space)" : "Pause (Space)") {
                     model.togglePause()
                 }
-                centerButton("goforward.10", size: 18, help: "Forward 10 Seconds (→)") { model.skip(by: 10) }
+                centerButton(AppSettings.skipSymbol(model.skipForwardSeconds, forward: true), size: 18,
+                             help: "Forward \(Int(model.skipForwardSeconds)) Seconds (→)") { model.skipForward() }
             }
 
             progressBar
