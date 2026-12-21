@@ -260,6 +260,7 @@ struct ContentStack: View {
             sectionView
                 // Section pages have no back button on the Mac; the one leading back to the Library tab needs room.
                 .environment(\.topSafeArea, topSafeArea + (returnsToBrowse ? 44 : 0))
+                .background { pageBackground }
                 .opacity(path.isEmpty || isRevealed(-1) ? 1 : 0)
                 .allowsHitTesting(path.isEmpty)
                 .offset(x: layerOffset(-1))
@@ -268,6 +269,7 @@ struct ContentStack: View {
             ForEach(Array(path.enumerated()), id: \.offset) { index, route in
                 routeView(route)
                     .id(route)
+                    .background { pageBackground }
                     .opacity(index == path.count - 1 || isRevealed(index) ? 1 : 0)
                     .allowsHitTesting(index == path.count - 1)
                     .offset(x: layerOffset(index))
@@ -319,6 +321,12 @@ struct ContentStack: View {
             finishSwipe(translation: translation, velocity: velocity)
         })
         #endif
+    }
+
+    /// The app's background behind every page, so a page moving aside while swiping back or opening
+    /// covers the one below instead of showing through it. It reaches as far as the one behind the stack.
+    private var pageBackground: some View {
+        palette.backgroundGradient.ignoresSafeArea()
     }
 
     private func goBack() {
