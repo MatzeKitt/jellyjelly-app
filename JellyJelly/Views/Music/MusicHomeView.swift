@@ -42,7 +42,7 @@ struct MusicHomeView: View {
 
                 if !app.musicPlaylists.isEmpty {
                     Shelf(title: String(localized: "Playlists")) {
-                        ForEach(app.musicPlaylists) { playlist in
+                        ForEach(app.musicPlaylists.favoritesFirst) { playlist in
                             MusicCard(item: playlist)
                         }
                     }

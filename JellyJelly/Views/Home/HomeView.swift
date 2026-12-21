@@ -367,7 +367,7 @@ struct FeedOrderMenu: View {
     }
 }
 
-/// Channel avatars to filter the feed, ordered by most recent upload.
+/// Channel avatars to filter the feed: favorites first, each ordered by most recent upload.
 struct ChannelStrip: View {
     @Binding var selection: String?
     @Environment(AppModel.self) private var app
@@ -378,7 +378,7 @@ struct ChannelStrip: View {
                 AllChannelsTile(isSelected: selection == nil) {
                     selection = nil
                 }
-                ForEach(app.channels) { channel in
+                ForEach(app.channels.favoritesFirst) { channel in
                     ChannelTile(channel: channel, size: 64, isSelected: selection == channel.id) {
                         selection = selection == channel.id ? nil : channel.id
                     }
