@@ -125,12 +125,13 @@ struct PlayerView: View {
     private var overlays: some View {
         ZStack {
             #if os(macOS)
-            // Gesture layer: click to pause, double-click for full screen.
+            // Gesture layer: click to pause, double-click for full screen. The click doesn't wait to rule out a double-click,
+            // so a double-click pauses and plays again on the way.
             Color.clear
                 .contentShape(Rectangle())
                 .ignoresSafeArea()
-                .onTapGesture(count: 2) { model.toggleFullScreen() }
                 .onTapGesture(count: 1) { model.togglePause() }
+                .simultaneousGesture(TapGesture(count: 2).onEnded { model.toggleFullScreen() })
             #elseif os(tvOS)
             // Takes the remote while the controls are hidden.
             if !model.controlsVisible {
@@ -144,10 +145,21 @@ struct PlayerView: View {
                     .allowsHitTesting(false)
             }
 
-            if model.isBuffering, !model.phase.isFailed {
+            if model.showsBufferingIndicator, !model.phase.isFailed {
                 BufferingIndicator(progress: model.bufferProgress, loading: model.phase == .loading)
                     .allowsHitTesting(false)
             }
+
+            #if os(macOS) || os(tvOS)
+            // The touch controls show play and pause in the middle themselves.
+            if let flash = model.playPauseFlash {
+                PlayPauseFlashView(isPaused: flash.isPaused)
+                    .id(flash.id)
+                    // Shows right away, also while the controls fade in.
+                    .transition(.identity)
+                    .allowsHitTesting(false)
+            }
+            #endif
 
             if case let .failed(message) = model.phase {
                 PlayerErrorView(message: message, transcodingAllowed: app.settings.transcodingEnabled) {
@@ -1069,6 +1081,29 @@ private struct SubtitleOverlay: View {
     /// The TV's safe area already keeps them clear of the edge.
     private static let bottom: CGFloat = Metrics.isTV ? 20 : 60
     private static let raisedBottom: CGFloat = Metrics.isTV ? 110 : 150
+}
+
+/// The icon of play or pause, which shows in full right after pressing either, then grows as it fades out.
+private struct PlayPauseFlashView: View {
+    var isPaused: Bool
+    @State private var faded = false
+
+    var body: some View {
+        Image(systemName: isPaused ? "pause.fill" : "play.fill")
+            .font(.system(size: 34, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: 88, height: 88)
+            .background(.black.opacity(0.45), in: Circle())
+            .scaleEffect(faded ? 1.5 : 1)
+            .opacity(faded ? 0 : 1)
+            .accessibilityHidden(true)
+            .onAppear {
+                // Slow at first, so the icon is clearly there before it fades.
+                withAnimation(.easeIn(duration: PlayerModel.playPauseFlashDuration)) {
+                    faded = true
+                }
+            }
+    }
 }
 
 private struct BufferingIndicator: View {

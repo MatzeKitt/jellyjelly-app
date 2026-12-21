@@ -228,7 +228,7 @@ private struct PictureInPictureView: View {
                         .allowsHitTesting(false)
                 }
 
-                if model.isBuffering {
+                if model.showsBufferingIndicator {
                     ProgressView()
                         .controlSize(.small)
                         .tint(.white)

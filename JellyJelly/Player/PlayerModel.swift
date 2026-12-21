@@ -16,6 +16,18 @@ final class PlayerModel {
         case failed(String)
     }
 
+    struct PlayPauseFlash: Identifiable, Equatable {
+        /// New with every press, so that pressing again shows the icon anew.
+        var id = UUID()
+        /// Whether the press paused the video, rather than played it.
+        var isPaused: Bool
+    }
+
+    /// How long the player waits for data before it shows that it does.
+    static let bufferingIndicatorDelay: TimeInterval = 0.3
+    /// How long the icon of play or pause takes to fade out after pressing either.
+    static let playPauseFlashDuration: TimeInterval = 0.15
+
     struct ChapterMark: Identifiable, Hashable {
         var id: Double { start }
         var start: Double
@@ -43,10 +55,21 @@ final class PlayerModel {
     private(set) var position: Double = 0
     private(set) var duration: Double = 0
     private(set) var isPaused = false
-    private(set) var isBuffering = true
+    private(set) var isBuffering = true {
+        didSet {
+            if isBuffering != oldValue {
+                updateBufferingIndicator()
+            }
+        }
+    }
+    /// Whether to show that the player waits for data: only once it has waited a moment, so that the short waits after
+    /// pressing play or skipping don't flash it.
+    private(set) var showsBufferingIndicator = false
     private(set) var bufferProgress: Double?
     private(set) var bufferedAhead: Double = 0
     private(set) var bufferHistory: [Double] = []
+    /// The icon of play or pause, shown for a moment after pressing either.
+    private(set) var playPauseFlash: PlayPauseFlash?
     private(set) var rate: Double = 1
     private(set) var isMuted = false
     var volume: Double {
@@ -84,6 +107,8 @@ final class PlayerModel {
     @ObservationIgnored private var startAt: Double
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
     @ObservationIgnored private var hideControlsTask: Task<Void, Never>?
+    @ObservationIgnored private var bufferingIndicatorTask: Task<Void, Never>?
+    @ObservationIgnored private var playPauseFlashTask: Task<Void, Never>?
     #if os(macOS)
     @ObservationIgnored private var keyMonitor: Any?
     @ObservationIgnored private var workspaceObserver: NSObjectProtocol?
@@ -166,6 +191,7 @@ final class PlayerModel {
         tasks.append(Task { await load() })
         tasks.append(Task { await reportLoop() })
         tasks.append(Task { await statsLoop() })
+        updateBufferingIndicator()
         userActivity()
     }
 
@@ -512,6 +538,8 @@ final class PlayerModel {
         tasks.forEach { $0.cancel() }
         tasks = []
         hideControlsTask?.cancel()
+        bufferingIndicatorTask?.cancel()
+        playPauseFlashTask?.cancel()
         pictureInPicture?.dismiss()
         pictureInPicture = nil
         engine?.stop()
@@ -720,7 +748,38 @@ final class PlayerModel {
         } else {
             engine.pause()
         }
+        flashPlayPause(paused: !isPaused)
         userActivity()
+    }
+
+    /// Shows the waiting for data only once it has lasted ``bufferingIndicatorDelay``.
+    private func updateBufferingIndicator() {
+        bufferingIndicatorTask?.cancel()
+        guard isBuffering else {
+            showsBufferingIndicator = false
+            return
+        }
+        bufferingIndicatorTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.bufferingIndicatorDelay))
+            guard !Task.isCancelled, let self, self.isBuffering else {
+                return
+            }
+            self.showsBufferingIndicator = true
+        }
+    }
+
+    /// Shows the icon of play or pause for a moment, as soon as either is pressed.
+    private func flashPlayPause(paused: Bool) {
+        let flash = PlayPauseFlash(isPaused: paused)
+        playPauseFlash = flash
+        playPauseFlashTask?.cancel()
+        playPauseFlashTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.playPauseFlashDuration))
+            guard !Task.isCancelled, let self, self.playPauseFlash == flash else {
+                return
+            }
+            self.playPauseFlash = nil
+        }
     }
 
     func seek(to seconds: Double) {

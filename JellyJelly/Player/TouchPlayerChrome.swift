@@ -98,7 +98,7 @@ struct TouchPlayerChrome: View {
                 model.togglePause()
             }
             // The buffering indicator takes the middle while loading.
-            .opacity(model.isBuffering ? 0 : 1)
+            .opacity(model.showsBufferingIndicator ? 0 : 1)
             transportButton(AppSettings.skipSymbol(model.skipForwardSeconds, forward: true), size: 28,
                             label: "Forward \(Int(model.skipForwardSeconds)) Seconds") { model.skipForward() }
         }
