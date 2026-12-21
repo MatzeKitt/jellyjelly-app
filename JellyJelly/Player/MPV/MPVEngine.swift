@@ -96,8 +96,11 @@ final class MPVEngine: PlaybackEngine {
             lib.setOption(handle, "http-header-fields-append", "\(name): \(value)")
         }
         guard lib.initialize(handle) >= 0 else {
+            note("mpv could not be initialized", level: .error)
             return false
         }
+        // mpv's own messages, which tell about decoding, audio output, and network trouble, go to the playback log.
+        _ = lib.requestLogMessages?(handle, "info")
 
         observe(.timePos, "time-pos", MPV_FORMAT_DOUBLE)
         observe(.duration, "duration", MPV_FORMAT_DOUBLE)
@@ -145,6 +148,8 @@ final class MPVEngine: PlaybackEngine {
         preferredSubtitleLanguage = source.preferredSubtitleLanguage
         lib.set(handle, "start", source.startAt > 0 ? String(format: "%.3f", source.startAt) : "none")
         lib.set(handle, "pause", "no")
+        note("Opening \(source.url.isFileURL ? source.url.lastPathComponent : source.url.absoluteString)"
+            + (source.startAt > 0 ? String(format: " at %.1f s", source.startAt) : "") + ", libmpv \(lib.version) from \(lib.path)")
         lib.command(handle, ["loadfile", source.url.absoluteString, "replace"])
     }
 
@@ -157,6 +162,7 @@ final class MPVEngine: PlaybackEngine {
     }
 
     func seek(to seconds: Double) {
+        note(String(format: "Seeking to %.1f s", seconds))
         lib.command(handle, ["seek", String(format: "%.3f", max(0, seconds)), "absolute"], async: true)
     }
 
@@ -181,6 +187,7 @@ final class MPVEngine: PlaybackEngine {
     var subtitleTracks: [TrackOption] { tracks(ofType: "sub") }
 
     func selectAudioTrack(_ id: String) {
+        note("Selected the audio track \(id)")
         lib.set(handle, "aid", id)
     }
 
@@ -193,6 +200,7 @@ final class MPVEngine: PlaybackEngine {
             return
         }
         self.handle = nil
+        note("Stopped")
         lib.setWakeupCallback(handle, nil, nil)
         wakeupBox?.release()
         wakeupBox = nil
@@ -221,7 +229,13 @@ final class MPVEngine: PlaybackEngine {
                 return
             }
             propertyChanged(Observed(rawValue: event.reply_userdata), data)
+        case MPV_EVENT_LOG_MESSAGE:
+            guard let message = event.data?.assumingMemoryBound(to: mpv_event_log_message.self).pointee else {
+                return
+            }
+            logMessage(message)
         case MPV_EVENT_FILE_LOADED:
+            note("File loaded: \(lib.string(handle, "file-format") ?? "?"), " + String(format: "%.1f s", lib.double(handle, "duration") ?? 0))
             didLoad = true
             addExternalSubtitles()
             onEvent?(.loaded(duration: lib.double(handle, "duration")))
@@ -230,10 +244,19 @@ final class MPVEngine: PlaybackEngine {
             guard let data = event.data?.assumingMemoryBound(to: mpv_event_end_file.self).pointee else {
                 return
             }
+            note("File ended: \(Self.describe(data.reason))", level: data.reason == MPV_END_FILE_REASON_ERROR ? .error : .info)
             if data.reason == MPV_END_FILE_REASON_ERROR {
                 let message = lib.errorString(data.error).map { String(cString: $0) } ?? String(localized: "unknown error")
+                note("mpv error \(data.error): \(message)", level: .error)
                 onEvent?(.failed(String(localized: "mpv could not play this file (\(message)).")))
             }
+        case MPV_EVENT_AUDIO_RECONFIG:
+            logAudio()
+        case MPV_EVENT_VIDEO_RECONFIG:
+            note("Video: \(lib.string(handle, "video-codec") ?? "none"), \(lib.string(handle, "video-params/pixelformat") ?? "?"), "
+                + "decoder \(lib.string(handle, "hwdec-current").flatMap { $0.isEmpty || $0 == "no" ? nil : $0 } ?? "software")")
+        case MPV_EVENT_PLAYBACK_RESTART:
+            note(String(format: "Playing from %.1f s", lib.double(handle, "time-pos") ?? 0))
         default:
             break
         }
@@ -280,6 +303,9 @@ final class MPVEngine: PlaybackEngine {
                 // runs in longer uninterrupted stretches instead of stuttering.
                 currentPrebuffer = min(30, basePrebuffer << min(stallCount, 4))
                 lib.set(handle, "cache-pause-wait", String(currentPrebuffer))
+                note("Stalled (\(stallCount) so far), refilling \(currentPrebuffer) s: \(cacheSnapshot)", level: .warning)
+            } else if !paused, pausedForCache {
+                note("Refilled: \(cacheSnapshot)")
             }
             pausedForCache = paused
             reportBuffering()
@@ -299,6 +325,7 @@ final class MPVEngine: PlaybackEngine {
             onEvent?(.tracksChanged)
         case .eofReached:
             if flag() == true, didLoad {
+                note(String(format: "Reached the end at %.1f s", lib.double(handle, "time-pos") ?? 0))
                 onEvent?(.ended)
             }
         case nil:
@@ -329,6 +356,66 @@ final class MPVEngine: PlaybackEngine {
             ?? subs.first
         if let match {
             selectSubtitleTrack(match.id)
+        }
+    }
+
+    // MARK: - Log
+
+    private func note(_ message: String, level: PlaybackLog.Level = .info) {
+        PlaybackLog.shared.log("mpv", message, level: level)
+    }
+
+    private func logMessage(_ message: mpv_event_log_message) {
+        let text = message.text.map { String(cString: $0) }?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !text.isEmpty else {
+            return
+        }
+        let prefix = message.prefix.map { String(cString: $0) } ?? "?"
+        let level: PlaybackLog.Level = switch message.log_level.rawValue {
+        case ...MPV_LOG_LEVEL_ERROR.rawValue: .error
+        case ...MPV_LOG_LEVEL_WARN.rawValue: .warning
+        default: .info
+        }
+        PlaybackLog.shared.log("mpv/\(prefix)", text, level: level)
+    }
+
+    /// The audio mpv plays, logged whenever it changes; a video that plays without sound shows here.
+    private func logAudio() {
+        let track = lib.string(handle, "aid") ?? "no"
+        guard track != "no", let params = lib.string(handle, "audio-params/format") else {
+            note("No audio is playing (track \(track))", level: track == "no" ? .info : .warning)
+            return
+        }
+        let channels = lib.string(handle, "audio-params/hr-channels") ?? lib.string(handle, "audio-params/channels") ?? "?"
+        let rate = lib.int(handle, "audio-params/samplerate").map { "\($0) Hz" } ?? "?"
+        let output = [lib.string(handle, "current-ao"), lib.string(handle, "audio-device")].compactMap { $0 }.joined(separator: " ")
+        note("Audio: track \(track), \(lib.string(handle, "audio-codec-name") ?? "?"), \(channels), \(rate), \(params), output \(output.isEmpty ? "none" : output)")
+    }
+
+    /// The demuxer cache around the playhead.
+    private var cacheSnapshot: String {
+        var parts = [String(format: "position %.1f s", lib.double(handle, "time-pos") ?? 0),
+                     String(format: "cached ahead %.1f s", lib.double(handle, "demuxer-cache-duration") ?? 0)]
+        if let bytes = lib.int(handle, "demuxer-cache-state/fw-bytes") {
+            parts.append("\(Format.bytes(Double(bytes))) forward")
+        }
+        if let rate = lib.int(handle, "demuxer-cache-state/raw-input-rate") {
+            parts.append("input \(Format.bitrate(Double(rate) * 8))")
+        }
+        if lib.flag(handle, "demuxer-cache-idle") == true {
+            parts.append("reader idle")
+        }
+        return parts.joined(separator: ", ")
+    }
+
+    private static func describe(_ reason: mpv_end_file_reason) -> String {
+        switch reason {
+        case MPV_END_FILE_REASON_EOF: "end of file"
+        case MPV_END_FILE_REASON_STOP: "stopped"
+        case MPV_END_FILE_REASON_QUIT: "quit"
+        case MPV_END_FILE_REASON_ERROR: "error"
+        case MPV_END_FILE_REASON_REDIRECT: "redirect"
+        default: "reason \(reason.rawValue)"
         }
     }
 

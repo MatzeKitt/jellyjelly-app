@@ -204,6 +204,10 @@ struct SegmentsResponse: Codable, Sendable {
     var items: [MediaSegment]
 }
 
+struct ClientLogResponse: Codable, Sendable {
+    var fileName: String?
+}
+
 struct PlaybackInfoResponse: Codable, Sendable {
     var mediaSources: [MediaSource]?
     var playSessionId: String?

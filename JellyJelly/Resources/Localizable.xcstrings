@@ -2557,6 +2557,16 @@
         }
       }
     },
+    "Couldn't send the log: %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Protokoll konnte nicht gesendet werden: %@"
+          }
+        }
+      }
+    },
     "Create" : {
       "localizations" : {
         "de" : {
@@ -2673,6 +2683,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "„%@“ löschen?"
+          }
+        }
+      }
+    },
+    "Delete All Logs" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle Protokolle löschen"
           }
         }
       }
@@ -3713,6 +3733,16 @@
         }
       }
     },
+    "JellyJelly records what happens while a video plays, for the last 30 videos: waiting for data, network errors, changes to audio and video, and what you did. Opening the stats marks the moment in the log. Send a log to your server to read it in Jellyfin's dashboard under Logs." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "JellyJelly zeichnet für die letzten 30 Videos auf, was bei der Wiedergabe passiert: Warten auf Daten, Netzwerkfehler, Änderungen an Audio und Video und was du getan hast. Öffnest du die Statistiken, wird der Moment im Protokoll markiert. Sende ein Protokoll an deinen Server, um es im Jellyfin-Dashboard unter „Protokolle“ zu lesen."
+          }
+        }
+      }
+    },
     "Keep Watching" : {
       "localizations" : {
         "de" : {
@@ -4489,6 +4519,16 @@
         }
       }
     },
+    "No videos played yet." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch keine Videos abgespielt."
+          }
+        }
+      }
+    },
     "Normal" : {
       "localizations" : {
         "de" : {
@@ -4655,6 +4695,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nur die ausgewählten Bibliotheken werden als YouTube-Kanäle behandelt."
+          }
+        }
+      }
+    },
+    "Open" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffnen"
           }
         }
       }
@@ -4976,6 +5026,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wiedergabe fehlgeschlagen."
+          }
+        }
+      }
+    },
+    "Playback logs" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wiedergabeprotokolle"
           }
         }
       }
@@ -5702,6 +5762,46 @@
         }
       }
     },
+    "Send to Server" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An Server senden"
+          }
+        }
+      }
+    },
+    "Sending…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird gesendet …"
+          }
+        }
+      }
+    },
+    "Sent" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gesendet"
+          }
+        }
+      }
+    },
+    "Sent to the server as %@." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Als %@ an den Server gesendet."
+          }
+        }
+      }
+    },
     "Series" : {
       "localizations" : {
         "de" : {
@@ -5758,6 +5858,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Einstellungen"
+          }
+        }
+      }
+    },
+    "Share" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teilen"
+          }
+        }
+      }
+    },
+    "Show All %lld Logs" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle %lld Protokolle anzeigen"
           }
         }
       }
@@ -6442,6 +6562,16 @@
         }
       }
     },
+    "The log can't be read." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Protokoll kann nicht gelesen werden."
+          }
+        }
+      }
+    },
     "The playlist is deleted on the server for every device. Its songs stay in your library." : {
       "localizations" : {
         "de" : {
@@ -6528,6 +6658,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Der Server hat keinen transkodierten Stream angeboten. Prüfe in Jellyfin, ob dein Benutzer Medien abspielen darf, die eine Transkodierung erfordern."
+          }
+        }
+      }
+    },
+    "The server doesn't accept logs from apps." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server nimmt keine Protokolle von Apps an."
           }
         }
       }
@@ -6778,6 +6918,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Versucht erneut, den Server zu erreichen"
+          }
+        }
+      }
+    },
+    "Troubleshooting" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fehlerbehebung"
           }
         }
       }

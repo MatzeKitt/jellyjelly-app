@@ -106,6 +106,13 @@ final class PlayerModel {
     @ObservationIgnored private var trickplayCache: [Int: CGImage] = [:]
     /// Picture in picture was entered on switching to another app, so returning to the app ends it.
     @ObservationIgnored private var isAutomaticPictureInPicture = false
+    @ObservationIgnored private var audioRouteMonitor: AudioRouteMonitor?
+    /// When the player started waiting for data, to log how long it waited.
+    @ObservationIgnored private var bufferingSince: Date?
+    /// The position at the last check, which should move while the video plays.
+    @ObservationIgnored private var watchedPosition: Double = -1
+    @ObservationIgnored private var stuckSeconds = 0
+    @ObservationIgnored private var waitingSeconds = 0
     #if os(macOS)
     @ObservationIgnored private var pictureInPicture: PictureInPictureWindow?
     @ObservationIgnored private weak var mainWindow: NSWindow?
@@ -147,6 +154,8 @@ final class PlayerModel {
         setUpPictureInPicture()
         AudioSession.activate(for: .video)
         #endif
+        beginLog()
+        audioRouteMonitor = AudioRouteMonitor()
         observeWindow()
         configureRemoteCommands()
         #if os(macOS)
@@ -171,6 +180,7 @@ final class PlayerModel {
             apply(details)
             segments = copy.record.segments
             mediaSource = source
+            logSource(source)
             startEngine(for: source, preferMPV: false)
             updateNowPlaying()
             return
@@ -200,6 +210,10 @@ final class PlayerModel {
                 return
             }
             mediaSource = source
+            if info == nil {
+                note("The server sent no playback info, so the item's own file plays", level: .warning)
+            }
+            logSource(source)
             if let reason = reasonToTranscode(source) {
                 transcodingReason = reason
                 await startTranscoding()
@@ -251,6 +265,15 @@ final class PlayerModel {
         self.engine = engine
         engineKind = engine.kind
         engineReason = reason
+        let method = if offlineCopy != nil {
+            "the downloaded file"
+        } else if transcodingURL != nil {
+            "server transcoding (\(transcodingReason))"
+        } else {
+            "Direct Play"
+        }
+        note("Starting \(engine.kind.rawValue) (\(reason)) with \(method)" + (startAt > 0 ? " at \(Self.logTime(startAt))" : ""))
+        bufferingSince = Date()
         engine.onEvent = { [weak self] event in
             self?.handle(event)
         }
@@ -383,6 +406,8 @@ final class PlayerModel {
                 return
             }
             playSessionId = info.playSessionId ?? playSessionId
+            // The address names the codecs and the reasons to transcode.
+            note("The server transcodes at \(transcoded.transcodingUrl ?? "?")")
             transcodingURL = url
             transcodedAudioIndex = requestedAudio ?? transcoded.defaultAudioStreamIndex
             startEngine(for: source, preferMPV: false)
@@ -433,6 +458,7 @@ final class PlayerModel {
     }
 
     private func fail(_ message: String) {
+        logStats("Failed: \(message)", level: .error)
         phase = .failed(message)
         isBuffering = false
         // The error and its Close button live in the full player.
@@ -446,9 +472,11 @@ final class PlayerModel {
             return
         }
         closed = true
+        note("Closed at \(Self.logTime(position))")
         recordOfflineProgress()
         send(.stopped, stopReport())
         teardown()
+        PlaybackLog.shared.endSession()
         #if os(macOS)
         // Entering picture in picture already left the automatic full screen.
         if isFullScreen, !isPictureInPicture, app.settings.openPlayerFullScreen, let window = NSApp.mainWindow {
@@ -464,9 +492,11 @@ final class PlayerModel {
             return
         }
         closed = true
+        note("The app quits at \(Self.logTime(position))")
         recordOfflineProgress()
         let report = stopReport()
         teardown()
+        PlaybackLog.shared.endSession()
         client.reportPlaybackStoppedBlocking(report, timeout: 2)
     }
 
@@ -486,6 +516,7 @@ final class PlayerModel {
         pictureInPicture = nil
         engine?.stop()
         engine = nil
+        audioRouteMonitor = nil
         windowObservers.forEach(NotificationCenter.default.removeObserver)
         windowObservers = []
         #if os(macOS)
@@ -513,6 +544,7 @@ final class PlayerModel {
     private func handle(_ event: EngineEvent) {
         switch event {
         case let .loaded(duration):
+            note("Loaded, \(duration.map(Self.logTime) ?? "unknown duration")")
             if let duration, duration > 0 {
                 self.duration = duration
             }
@@ -549,6 +581,13 @@ final class PlayerModel {
                 }
             }
         case let .buffering(buffering, progress):
+            if buffering, !isBuffering {
+                bufferingSince = Date()
+                note("Waiting for data at \(Self.logTime(position))")
+            } else if !buffering, isBuffering {
+                note(String(format: "Done waiting after %.1f s", Date().timeIntervalSince(bufferingSince ?? Date())))
+                bufferingSince = nil
+            }
             isBuffering = buffering
             bufferProgress = progress
         case let .bufferedAhead(seconds):
@@ -556,17 +595,21 @@ final class PlayerModel {
         case .tracksChanged:
             refreshTracks()
         case .ended:
+            note("Reached the end")
             ended()
         case let .failed(message):
+            note("\(engineKind?.rawValue ?? "The engine") failed: \(message)", level: .error)
             if !triedFallback, engineKind == .avPlayer, transcodingURL == nil, let source = mediaSource {
                 if PlaybackSupport.hasMPV {
                     // AVPlayer rejected the file; mpv decodes nearly everything.
+                    note("Trying mpv instead")
                     triedFallback = true
                     startAt = max(startAt, position)
                     startEngine(for: source, preferMPV: true)
                     return
                 }
                 if app.settings.transcodingEnabled, offlineCopy == nil {
+                    note("Asking the server to transcode instead")
                     triedFallback = true
                     startAt = max(startAt, position)
                     transcodingReason = String(localized: "AVPlayer could not open the file")
@@ -671,6 +714,7 @@ final class PlayerModel {
         guard let engine else {
             return
         }
+        note(isPaused ? "Play pressed" : "Pause pressed")
         if isPaused {
             engine.play()
         } else {
@@ -681,6 +725,7 @@ final class PlayerModel {
 
     func seek(to seconds: Double) {
         let target = min(max(0, seconds), max(0, duration - 0.5))
+        note("Seek from \(Self.logTime(position)) to \(Self.logTime(target))")
         position = target
         hasEnded = false
         engine?.seek(to: target)
@@ -694,23 +739,27 @@ final class PlayerModel {
     }
 
     func setRate(_ rate: Double) {
+        note(String(format: "Speed %.2g×", rate))
         self.rate = rate
         engine?.setRate(rate)
     }
 
     func toggleMute() {
+        note(isMuted ? "Unmuted" : "Muted")
         isMuted.toggle()
         engine?.setMuted(isMuted)
     }
 
     func adjustVolume(by delta: Double) {
         volume = min(100, max(0, volume + delta))
+        note("Volume \(Int(volume))")
         if isMuted {
             toggleMute()
         }
     }
 
     func selectAudio(_ id: String) {
+        note("Audio track \(id) selected")
         if transcodingURL != nil {
             if let index = Int(id) {
                 switchTranscodedAudio(to: index)
@@ -725,6 +774,7 @@ final class PlayerModel {
         guard let engine else {
             return
         }
+        note("Subtitle track \(id ?? "off") selected")
         if engine.rendersSubtitles {
             engine.selectSubtitleTrack(id)
         } else {
@@ -733,10 +783,12 @@ final class PlayerModel {
         refreshTracks()
     }
 
+    /// Opening the stats also marks the moment in the playback log, with everything they show.
     func toggleStats() {
         showStats.toggle()
         if showStats {
             refreshStats()
+            logStats("Stats opened, marking this moment")
         }
     }
 
@@ -745,6 +797,7 @@ final class PlayerModel {
             close()
             return
         }
+        note("Moving on to “\(next.item.displayName)”")
         switchTo(next.item, queue: next.rest)
     }
 
@@ -944,6 +997,7 @@ final class PlayerModel {
         serverPlayMethod = nil
         serverTranscoding = nil
         bufferHistory = []
+        beginLog()
         tasks.append(Task { await load() })
         userActivity()
     }
@@ -1094,6 +1148,15 @@ final class PlayerModel {
                 return
             }
             tick += 1
+            watchPlayback()
+            // While paused, nothing changes worth logging.
+            if tick % 10 == 0, (phase == .playing && !isPaused) || isBuffering {
+                if tick % 60 == 0 {
+                    logStats(stateSummary)
+                } else {
+                    note(stateSummary)
+                }
+            }
             bufferHistory.append(bufferedAhead)
             if bufferHistory.count > 120 {
                 bufferHistory.removeFirst(bufferHistory.count - 120)
@@ -1134,6 +1197,10 @@ final class PlayerModel {
     }
 
     func refreshStats() {
+        statsSections = currentStats()
+    }
+
+    private func currentStats() -> [StatSection] {
         var sections: [StatSection] = []
         var playback: [StatRow] = []
         if offlineCopy != nil {
@@ -1194,7 +1261,126 @@ final class PlayerModel {
             sections.append(StatSection(title: String(localized: "Source"), rows: file))
         }
         sections += engine?.collectStats() ?? []
-        statsSections = sections.filter { !$0.rows.isEmpty }
+        return sections.filter { !$0.rows.isEmpty }
+    }
+
+    // MARK: - Playback log
+
+    private func note(_ message: String, level: PlaybackLog.Level = .info) {
+        PlaybackLog.shared.log("Player", message, level: level)
+    }
+
+    /// Starts the log of the current item with what it takes to make sense of it later: the app, the device,
+    /// the server, the item, and the settings.
+    private func beginLog() {
+        PlaybackLog.shared.beginSession(title: item.seriesName.map { "\($0) – \(item.displayName)" } ?? item.displayName)
+        let info = Bundle.main.infoDictionary
+        let version = "\(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?"))"
+        note("JellyJelly \(version) on \(Self.hardwareModel), \(ProcessInfo.processInfo.operatingSystemVersionString); "
+            + "server \(app.serverName ?? "?"), Jellyfin \(app.serverVersion ?? "?")")
+        note("Playing “\(item.displayName)”, \(item.type ?? "item") \(item.id)" + (item.seriesName.map { " of “\($0)”" } ?? "")
+            + (startAt > 0 ? ", resuming at \(Self.logTime(startAt))" : ""))
+        let settings = app.settings
+        var options = ["buffer ahead \(settings.bufferAheadSeconds) s", "pre-buffer \(settings.prebufferSeconds) s"]
+        #if os(macOS)
+        options += ["engine \(settings.enginePreference.rawValue)", "mpv cache \(settings.cacheSizeMB) MB",
+                    "hardware decoding \(settings.hardwareDecoding ? "on" : "off")", "mpv \(PlaybackSupport.hasMPV ? "installed" : "missing")"]
+        #endif
+        options += ["transcoding \(settings.transcodingEnabled ? "allowed" : "off")", "volume \(Int(volume))",
+                    "audio language \(settings.preferredAudioLanguage.isEmpty ? "default" : settings.preferredAudioLanguage)"]
+        note("Settings: " + options.joined(separator: ", "))
+    }
+
+    /// What the server knows about the file, to compare with what the engine makes of it.
+    private func logSource(_ source: MediaSource) {
+        var file = [source.path.map { ($0 as NSString).lastPathComponent } ?? "no path", (source.container ?? "?").uppercased()]
+        if let size = source.size {
+            file.append(Format.bytes(Double(size)))
+        }
+        if let bitrate = source.bitrate {
+            file.append(Format.bitrate(Double(bitrate)))
+        }
+        var lines = ["File: " + file.joined(separator: ", ")]
+        for stream in source.mediaStreams ?? [] {
+            let bitrate = stream.bitRate.map { ", " + Format.bitrate(Double($0)) } ?? ""
+            switch stream.type {
+            case "Video":
+                lines.append("Video stream \(stream.index ?? -1): \(MediaDescription.video(stream))\(bitrate)")
+            case "Audio":
+                lines.append("Audio stream \(stream.index ?? -1): \(stream.codec ?? "?"), \(MediaDescription.audio(stream))\(bitrate)"
+                    + (stream.isDefault == true ? ", default" : ""))
+            default:
+                break
+            }
+        }
+        let subtitles = (source.mediaStreams ?? []).filter { $0.type == "Subtitle" }.count
+        if subtitles > 0 {
+            lines.append("\(subtitles) subtitle streams")
+        }
+        note(lines.joined(separator: "\n"))
+    }
+
+    /// Logs the stats overlay's numbers, whether it's open or not.
+    private func logStats(_ heading: String, level: PlaybackLog.Level = .info) {
+        let lines = currentStats().map { section in
+            "\(section.title): " + section.rows.map { "\($0.label) \($0.value)" }.joined(separator: " · ")
+        }
+        note(([heading] + lines).joined(separator: "\n"), level: level)
+    }
+
+    private var stateSummary: String {
+        var state = isBuffering ? "waiting for data" : isPaused ? "paused" : "playing"
+        if rate != 1 {
+            state += String(format: " at %.2g×", rate)
+        }
+        if isMuted {
+            state += ", muted"
+        }
+        return "At \(Self.logTime(position)) of \(Self.logTime(duration)), \(state), " + String(format: "%.1f s buffered ahead", bufferedAhead)
+    }
+
+    /// Notices, every second, a video that plays without its position moving, or that waits for data for long,
+    /// and logs everything the stats know then.
+    private func watchPlayback() {
+        if phase == .playing, !isPaused, !isBuffering, abs(position - watchedPosition) < 0.05 {
+            stuckSeconds += 1
+            if stuckSeconds == 3 {
+                logStats("The position hasn't moved for 3 s, though nothing is paused or waiting", level: .warning)
+            }
+        } else {
+            if stuckSeconds >= 3 {
+                note("The position moves again after \(stuckSeconds) s")
+            }
+            stuckSeconds = 0
+        }
+        watchedPosition = position
+        waitingSeconds = isBuffering ? waitingSeconds + 1 : 0
+        if [10, 30, 60, 120, 300].contains(waitingSeconds) {
+            logStats("Still waiting for data after \(waitingSeconds) s", level: .warning)
+        }
+    }
+
+    /// A time with tenths of seconds, like 1:02:03.4.
+    private static func logTime(_ seconds: Double) -> String {
+        guard seconds.isFinite, seconds >= 0 else {
+            return Format.time(seconds)
+        }
+        return Format.time(seconds) + ".\(Int(seconds * 10) % 10)"
+    }
+
+    private static var hardwareModel: String {
+        #if os(macOS)
+        var size = 0
+        sysctlbyname("hw.model", nil, &size, nil, 0)
+        var model = [CChar](repeating: 0, count: max(size, 1))
+        sysctlbyname("hw.model", &model, &size, nil, 0)
+        return String(cString: model)
+        #else
+        var system = utsname()
+        uname(&system)
+        let machine = withUnsafeBytes(of: &system.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        return ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"].map { "\($0) Simulator" } ?? machine
+        #endif
     }
 
     // MARK: - Trickplay
@@ -1456,6 +1642,7 @@ final class PlayerModel {
 
     /// Saves the resume point, since iOS may end the app while it's in the background.
     private func applicationDidEnterBackground() {
+        note("The app moved to the background" + (isPictureInPicture ? ", picture in picture" : ""))
         guard hasReportedStart, !closed else {
             return
         }
@@ -1465,6 +1652,7 @@ final class PlayerModel {
 
     /// Returns to the full player, unless picture in picture was entered by hand.
     private func applicationDidBecomeActive() {
+        note("The app is active again")
         guard isAutomaticPictureInPicture else {
             return
         }
