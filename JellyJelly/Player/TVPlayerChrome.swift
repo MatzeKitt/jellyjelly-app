@@ -2,7 +2,7 @@
 import SwiftUI
 
 /// Takes the Siri Remote while the player's controls are hidden. Clicking skips the segment or plays what's next
-/// while one is offered, and otherwise plays or pauses; left and right skip 10 seconds, and up or down show the controls.
+/// while one is offered, and otherwise plays or pauses; left and right skip back and forward, and up or down show the controls.
 /// While an overlay like Up Next shows, up moves the focus to it instead, and down from it shows the controls.
 struct TVRemoteLayer: View {
     var model: PlayerModel
@@ -31,10 +31,10 @@ struct TVRemoteLayer: View {
             switch direction {
             case .left:
                 chromeFocus = .seekBar
-                model.skip(by: -10)
+                model.skipBack()
             case .right:
                 chromeFocus = .seekBar
-                model.skip(by: 10)
+                model.skipForward()
             case .up where focusOverlay != nil:
                 focusOverlay?()
             default:
@@ -46,7 +46,7 @@ struct TVRemoteLayer: View {
 }
 
 /// The player controls for the TV: the title at the top, the timeline and the buttons at the bottom.
-/// The timeline skips 10 seconds with left and right while it has focus.
+/// The timeline skips back and forward with left and right while it has focus.
 struct TVPlayerChrome: View {
     enum Control: Hashable {
         case seekBar
@@ -136,8 +136,8 @@ struct TVPlayerChrome: View {
                 .focused($focus, equals: .seekBar)
                 .onMoveCommand { direction in
                     switch direction {
-                    case .left: model.skip(by: -10)
-                    case .right: model.skip(by: 10)
+                    case .left: model.skipBack()
+                    case .right: model.skipForward()
                     case .down:
                         // Lands on play and pause, rather than on the button closest to the timeline's middle.
                         DispatchQueue.main.async {
@@ -151,11 +151,13 @@ struct TVPlayerChrome: View {
                 button(.playPause, systemImage: model.isPaused ? "play.fill" : "pause.fill", label: model.isPaused ? "Play" : "Pause") {
                     model.togglePause()
                 }
-                button(.back, systemImage: "gobackward.10", label: "Back 10 Seconds") {
-                    model.skip(by: -10)
+                button(.back, systemImage: AppSettings.skipSymbol(model.skipBackSeconds, forward: false),
+                       label: "Back \(Int(model.skipBackSeconds)) Seconds") {
+                    model.skipBack()
                 }
-                button(.forward, systemImage: "goforward.10", label: "Forward 10 Seconds") {
-                    model.skip(by: 10)
+                button(.forward, systemImage: AppSettings.skipSymbol(model.skipForwardSeconds, forward: true),
+                       label: "Forward \(Int(model.skipForwardSeconds)) Seconds") {
+                    model.skipForward()
                 }
                 if !model.queue.isEmpty {
                     button(.next, systemImage: "forward.end.fill", label: "Next") {

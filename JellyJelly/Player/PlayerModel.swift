@@ -738,6 +738,19 @@ final class PlayerModel {
         userActivity()
     }
 
+    /// Seconds the skip buttons and shortcuts jump back, from the settings.
+    var skipBackSeconds: Double { app.settings.videoSkipBack }
+    /// Seconds the skip buttons and shortcuts jump forward, from the settings.
+    var skipForwardSeconds: Double { app.settings.videoSkipForward }
+
+    func skipBack() {
+        skip(by: -skipBackSeconds)
+    }
+
+    func skipForward() {
+        skip(by: skipForwardSeconds)
+    }
+
     func setRate(_ rate: Double) {
         note(String(format: "Speed %.2g×", rate))
         self.rate = rate
@@ -1526,8 +1539,8 @@ final class PlayerModel {
     func handleKey(_ key: Key, shift: Bool) -> Bool {
         switch key {
         case .space: togglePause()
-        case .left: skip(by: shift ? -60 : -10)
-        case .right: skip(by: shift ? 60 : 10)
+        case .left: shift ? skip(by: -60) : skipBack()
+        case .right: shift ? skip(by: 60) : skipForward()
         case .up: adjustVolume(by: 5)
         case .down: adjustVolume(by: -5)
         case .escape:
@@ -1547,8 +1560,8 @@ final class PlayerModel {
         case let .character(characters):
             switch characters.lowercased() {
             case "k": togglePause()
-            case "j": skip(by: -10)
-            case "l": skip(by: 10)
+            case "j": skipBack()
+            case "l": skipForward()
             case "f": toggleFullScreen()
             case "p": togglePictureInPicture()
             case "m": toggleMute()
@@ -1699,14 +1712,14 @@ final class PlayerModel {
             Task { @MainActor in self?.playNext() }
             return .success
         }
-        commands.skipForwardCommand.preferredIntervals = [10]
+        commands.skipForwardCommand.preferredIntervals = [NSNumber(value: skipForwardSeconds)]
         commands.skipForwardCommand.addTarget { [weak self] _ in
-            Task { @MainActor in self?.skip(by: 10) }
+            Task { @MainActor in self?.skipForward() }
             return .success
         }
-        commands.skipBackwardCommand.preferredIntervals = [10]
+        commands.skipBackwardCommand.preferredIntervals = [NSNumber(value: skipBackSeconds)]
         commands.skipBackwardCommand.addTarget { [weak self] _ in
-            Task { @MainActor in self?.skip(by: -10) }
+            Task { @MainActor in self?.skipBack() }
             return .success
         }
         commands.changePlaybackPositionCommand.addTarget { [weak self] event in

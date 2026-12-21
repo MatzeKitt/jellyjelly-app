@@ -116,6 +116,12 @@ struct SettingsView: View {
                     SettingsRow("When a video was started before") {
                         SettingsPicker(selection: $settings.resumeBehavior, options: Array(ResumeBehavior.allCases)) { $0.title }
                     }
+                    SettingsRow("Skip back") {
+                        SettingsPicker(selection: $settings.videoSkipBack, options: Self.skipIntervals) { String(localized: "\(Int($0)) seconds") }
+                    }
+                    SettingsRow("Skip forward") {
+                        SettingsPicker(selection: $settings.videoSkipForward, options: Self.skipIntervals) { String(localized: "\(Int($0)) seconds") }
+                    }
                     SettingsRow("Autoplay next video") {
                         Toggle("", isOn: $settings.autoplayNext).labelsHidden().toggleStyle(.appSwitch)
                     }
@@ -251,7 +257,7 @@ struct SettingsView: View {
                     SettingsGroup(title: "Keyboard", systemImage: "keyboard.fill") {
                         VStack(alignment: .leading, spacing: 6) {
                             ShortcutRow(keys: "Space / K", action: "Play / pause")
-                            ShortcutRow(keys: "← / →  (⇧ for 1 min)", action: "Skip 10 seconds")
+                            ShortcutRow(keys: "← / →  (⇧ for 1 min)", action: "Skip back / forward")
                             ShortcutRow(keys: "↑ / ↓", action: "Volume")
                             ShortcutRow(keys: "F / double-click", action: "Full screen")
                             ShortcutRow(keys: "P  (⌥⌘P anywhere)", action: "Picture in picture")
