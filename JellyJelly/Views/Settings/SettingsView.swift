@@ -287,6 +287,18 @@ struct SettingsView: View {
                     }
                 }
 
+                SettingsGroup(title: "Troubleshooting", systemImage: "stethoscope") {
+                    SettingsRow("Playback logs", detail: "JellyJelly records what happens while a video plays, for the last 30 videos: waiting for data, network errors, changes to audio and video, and what you did. Opening the stats marks the moment in the log. Send a log to your server to read it in Jellyfin's dashboard under Logs.") {
+                        #if os(macOS)
+                        Button("Show in Finder") {
+                            try? FileManager.default.createDirectory(at: PlaybackLog.directory, withIntermediateDirectories: true)
+                            NSWorkspace.shared.activateFileViewerSelecting([PlaybackLog.directory])
+                        }
+                        #endif
+                    }
+                    PlaybackLogList()
+                }
+
                 #if os(macOS)
                 SettingsGroup(title: "Updates", systemImage: "arrow.triangle.2.circlepath.circle.fill") {
                     SettingsRow("Version") {
@@ -386,6 +398,136 @@ struct SettingsView: View {
         }
     }
     #endif
+}
+
+/// The playback logs kept, newest first, each to send to the server, and on the Mac to open, or on iOS to share.
+private struct PlaybackLogList: View {
+    private enum Upload: Equatable {
+        case sending
+        case sent(String)
+        case failed(String)
+    }
+
+    private static let collapsedCount = 5
+
+    @Environment(AppModel.self) private var app
+    @Environment(\.palette) private var palette
+    @State private var sessions: [PlaybackLog.Session] = []
+    @State private var showsAll = false
+    @State private var uploads: [URL: Upload] = [:]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if sessions.isEmpty {
+                Text("No videos played yet.")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(palette.tertiaryText)
+            }
+            ForEach(showsAll ? sessions : Array(sessions.prefix(Self.collapsedCount))) { session in
+                if Metrics.isPhone {
+                    SettingsRowLayout {
+                        label(session)
+                        actions(session)
+                    }
+                } else {
+                    HStack(alignment: .center, spacing: 16) {
+                        label(session)
+                        Spacer(minLength: 20)
+                        actions(session)
+                    }
+                }
+            }
+            if !sessions.isEmpty {
+                HStack(spacing: 12) {
+                    if !showsAll, sessions.count > Self.collapsedCount {
+                        Button("Show All \(sessions.count) Logs") {
+                            showsAll = true
+                        }
+                    }
+                    Button("Delete All Logs") {
+                        PlaybackLog.shared.removeAll()
+                        uploads = [:]
+                        reload()
+                    }
+                }
+                .buttonStyle(AccentButtonStyle(prominent: false))
+            }
+        }
+        .onAppear(perform: reload)
+    }
+
+    private func label(_ session: PlaybackLog.Session) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(verbatim: session.title)
+                .font(.system(size: 13, weight: .semibold))
+                .lineLimit(2)
+            Group {
+                switch uploads[session.url] {
+                case let .sent(name):
+                    Text("Sent to the server as \(name).")
+                case let .failed(message):
+                    Text("Couldn't send the log: \(message)")
+                default:
+                    Text(verbatim: "\(session.date.formatted(date: .abbreviated, time: .shortened)) · \(Format.bytes(Double(session.size)))")
+                }
+            }
+            .font(.system(size: 11.5))
+            .foregroundStyle(palette.tertiaryText)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func actions(_ session: PlaybackLog.Session) -> some View {
+        HStack(spacing: 10) {
+            #if os(macOS)
+            Button("Open") {
+                NSWorkspace.shared.open(session.url)
+            }
+            #elseif os(iOS)
+            ShareLink(item: session.url) {
+                Label("Share", systemImage: "square.and.arrow.up")
+            }
+            #endif
+            Button {
+                send(session)
+            } label: {
+                switch uploads[session.url] {
+                case .sending: Text("Sending…")
+                case .sent: Text("Sent")
+                default: Text("Send to Server")
+                }
+            }
+            .disabled(uploads[session.url] == .sending || app.client == nil)
+        }
+        .buttonStyle(AccentButtonStyle(prominent: false, size: Metrics.isTV ? 1 : 0.85))
+    }
+
+    private func reload() {
+        sessions = PlaybackLog.shared.sessions()
+    }
+
+    private func send(_ session: PlaybackLog.Session) {
+        guard let client = app.client else {
+            return
+        }
+        uploads[session.url] = .sending
+        Task {
+            let text = await Task.detached(priority: .userInitiated) {
+                PlaybackLog.shared.uploadText(of: session)
+            }.value
+            guard let text else {
+                uploads[session.url] = .failed(String(localized: "The log can't be read."))
+                return
+            }
+            do {
+                uploads[session.url] = .sent(try await client.uploadClientLog(text))
+            } catch APIError.http(403, _) {
+                uploads[session.url] = .failed(String(localized: "The server doesn't accept logs from apps."))
+            } catch {
+                uploads[session.url] = .failed(error.localizedDescription)
+            }
+        }
+    }
 }
 
 private struct SettingsGroup<Content: View>: View {

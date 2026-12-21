@@ -4,7 +4,6 @@ import AppKit
 import UIKit
 #endif
 import AVFoundation
-import os
 import VideoToolbox
 
 /// Apple's player, used for MP4/MOV files with codecs the system decodes natively, and for the server's HLS streams.
@@ -16,10 +15,6 @@ final class AVPlayerEngine: PlaybackEngine {
     /// The layer showing the video, which system picture in picture takes over on iOS.
     var playerLayer: AVPlayerLayer { view.playerLayer }
     let rendersSubtitles = false
-
-    /// Buffer diagnostics, readable with
-    /// `log stream --level info --predicate 'subsystem == "media.kitt.JellyJelly"'`.
-    private static let log = Logger(subsystem: "media.kitt.JellyJelly", category: "AVPlayer")
 
     private let player: AVPlayer
     private let view: PlayerLayerView
@@ -38,6 +33,9 @@ final class AVPlayerEngine: PlaybackEngine {
     private var rate: Float = 1
     private var audioGroup: AVMediaSelectionGroup?
     private var lastBufferingState: Bool?
+    private var lastTimeControlStatus: AVPlayer.TimeControlStatus?
+    private var lastTracks = ""
+    private var hadAudio = false
     private var trackInfo: [TrackInfo] = []
     private var lastBufferedAhead: Double = 0
     private var seeking = false
@@ -128,9 +126,11 @@ final class AVPlayerEngine: PlaybackEngine {
         }
         // The stream cache downloads single files; AVPlayer loads HLS segments itself.
         guard !source.url.isFileURL, !source.isTranscoded else {
+            note("Opening \(source.isTranscoded ? "the server's HLS stream" : "the downloaded file") \(source.url.isFileURL ? source.url.lastPathComponent : source.url.absoluteString)")
             open(source.url, source: source)
             return
         }
+        note("Opening \(source.url.absoluteString) through the stream cache")
         let cache = StreamCache(url: source.url, headers: source.headers, readAheadSeconds: source.bufferAheadSeconds)
         self.cache = cache
         Task { [weak self] in
@@ -140,6 +140,7 @@ final class AVPlayerEngine: PlaybackEngine {
             }
             if url == nil {
                 // Without its server, the cache can't feed AVPlayer, which then streams from the server itself.
+                note("The stream cache couldn't start, so AVPlayer streams from the server itself", level: .warning)
                 cache.close()
                 self.cache = nil
             }
@@ -193,6 +194,12 @@ final class AVPlayerEngine: PlaybackEngine {
                     }
                 }
             },
+            // A video whose audio track turns off plays on without sound.
+            item.observe(\.tracks, options: [.new]) { [weak self] _, _ in
+                DispatchQueue.main.async {
+                    self?.tracksChanged()
+                }
+            },
         ]
         let center = NotificationCenter.default
         notificationTokens = [
@@ -207,13 +214,24 @@ final class AVPlayerEngine: PlaybackEngine {
                         return
                     }
                     self.stallCount += 1
-                    Self.log.warning("Stalled: \(self.bufferSnapshot, privacy: .public)")
+                    self.note("Stalled: \(self.bufferSnapshot)", level: .warning)
                 }
             },
             center.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main) { [weak self] note in
                 let error = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
                 MainActor.assumeIsolated {
+                    self?.note("Failed to play to the end: \(PlaybackLog.describe(error)); \(self?.bufferSnapshot ?? "")", level: .error)
                     self?.onEvent?(.failed(error?.localizedDescription ?? String(localized: "Playback failed.")))
+                }
+            },
+            center.addObserver(forName: .AVPlayerItemNewErrorLogEntry, object: item, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.logLastError()
+                }
+            },
+            center.addObserver(forName: .AVPlayerItemNewAccessLogEntry, object: item, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.logLastAccess()
                 }
             },
         ]
@@ -239,6 +257,7 @@ final class AVPlayerEngine: PlaybackEngine {
         case .readyToPlay where !didLoad:
             didLoad = true
             let duration = item.duration.seconds
+            note(String(format: "Ready to play, %.1f s long", duration) + (startAt > 0 ? String(format: ", starting at %.1f s", startAt) : ""))
             onEvent?(.loaded(duration: duration.isFinite ? duration : nil))
             if startAt > 0 {
                 seeking = true
@@ -253,6 +272,7 @@ final class AVPlayerEngine: PlaybackEngine {
                 finishStarting()
             }
         case .failed:
+            note("The item failed: \(PlaybackLog.describe(item.error)); player: \(PlaybackLog.describe(player.error))", level: .error)
             onEvent?(.failed(item.error?.localizedDescription ?? String(localized: "AVPlayer could not open this file.")))
         default:
             break
@@ -272,15 +292,26 @@ final class AVPlayerEngine: PlaybackEngine {
         guard !isStarting else {
             return
         }
-        let waiting = player.timeControlStatus == .waitingToPlayAtSpecifiedRate
+        let status = player.timeControlStatus
+        if status != lastTimeControlStatus {
+            lastTimeControlStatus = status
+            switch status {
+            case .paused:
+                note("Paused")
+            case .playing:
+                note(String(format: "Playing at %.2g×", player.rate))
+            case .waitingToPlayAtSpecifiedRate:
+                let reason = player.reasonForWaitingToPlay?.rawValue ?? "unknown"
+                note("Waiting (\(reason))\(seeking ? " for a seek" : ""): \(bufferSnapshot)", level: seeking ? .info : .warning)
+            @unknown default:
+                note("Unknown state \(status.rawValue)")
+            }
+        }
+        let waiting = status == .waitingToPlayAtSpecifiedRate
             && player.reasonForWaitingToPlay != .noItemToPlay
         if waiting != lastBufferingState {
             lastBufferingState = waiting
             onEvent?(.buffering(waiting, progress: nil))
-            if waiting, !seeking {
-                let reason = player.reasonForWaitingToPlay?.rawValue ?? "unknown"
-                Self.log.warning("Waiting (\(reason, privacy: .public)): \(self.bufferSnapshot, privacy: .public)")
-            }
         }
         onEvent?(.paused(player.timeControlStatus == .paused))
     }
@@ -306,7 +337,7 @@ final class AVPlayerEngine: PlaybackEngine {
         // While it renders video, AVPlayer now and then drops a block just ahead of the playhead.
         // The stream cache has it on disk, so this only stalls playback without one.
         if lastBufferedAhead >= 30, ahead < 5, !seeking {
-            Self.log.info("Player buffer collapsed from \(self.lastBufferedAhead, format: .fixed(precision: 1), privacy: .public) s: \(self.bufferSnapshot, privacy: .public)")
+            note(String(format: "Player buffer collapsed from %.1f s: ", lastBufferedAhead) + bufferSnapshot)
         }
         lastBufferedAhead = ahead
         onEvent?(.bufferedAhead(max(ahead, cache?.statistics.cachedAheadSeconds ?? 0)))
@@ -328,6 +359,73 @@ final class AVPlayerEngine: PlaybackEngine {
             snapshot += String(format: ", cached ahead %.1f s", ahead)
         }
         return snapshot
+    }
+
+    // MARK: - Log
+
+    private func note(_ message: String, level: PlaybackLog.Level = .info) {
+        PlaybackLog.shared.log("AVPlayer", message, level: level)
+    }
+
+    /// Logs the item's tracks whenever they change, like an audio track that turns off.
+    private func tracksChanged() {
+        guard let item else {
+            return
+        }
+        let tracks = item.tracks.map { track in
+            let assetTrack = track.assetTrack
+            var text = assetTrack?.mediaType.rawValue ?? "?"
+            if let codec = trackInfo.first(where: { $0.trackID == assetTrack?.trackID })?.codec {
+                text += " " + codec
+            }
+            return text + (track.isEnabled ? " on" : " off")
+        }
+        .joined(separator: ", ")
+        guard tracks != lastTracks else {
+            return
+        }
+        lastTracks = tracks
+        let hasAudio = item.tracks.contains { $0.isEnabled && $0.assetTrack?.mediaType == .audio }
+        note("Tracks: \(tracks.isEmpty ? "none" : tracks)", level: hadAudio && !hasAudio ? .warning : .info)
+        hadAudio = hasAudio
+    }
+
+    /// AVPlayer's own record of a network or decoding error, which it often recovers from without failing.
+    private func logLastError() {
+        guard let event = item?.errorLog()?.events.last else {
+            return
+        }
+        var text = "AVPlayer error \(event.errorDomain) \(event.errorStatusCode)"
+        if let comment = event.errorComment {
+            text += ": \(comment)"
+        }
+        if let uri = event.uri {
+            text += " (\(uri))"
+        }
+        note(text + "; " + bufferSnapshot, level: .warning)
+    }
+
+    /// AVPlayer's summary of what it loaded, written when it starts loading anew, such as after a stall or a seek.
+    private func logLastAccess() {
+        guard let event = item?.accessLog()?.events.last else {
+            return
+        }
+        var parts: [String] = []
+        if event.indicatedBitrate > 0 {
+            parts.append("indicated " + Format.bitrate(event.indicatedBitrate))
+        }
+        if event.observedBitrate > 0 {
+            parts.append("observed " + Format.bitrate(event.observedBitrate))
+        }
+        parts.append("\(event.numberOfStalls) stalls")
+        parts.append("\(Format.bytes(Double(max(0, event.numberOfBytesTransferred)))) transferred")
+        if event.numberOfDroppedVideoFrames > 0 {
+            parts.append("\(event.numberOfDroppedVideoFrames) dropped frames")
+        }
+        if let server = event.serverAddress {
+            parts.append("from \(server)")
+        }
+        note("Access log: " + parts.joined(separator: ", "))
     }
 
     // MARK: - Controls
@@ -355,8 +453,11 @@ final class AVPlayerEngine: PlaybackEngine {
         seeking = true
         cache?.seek()
         onEvent?(.buffering(true, progress: nil))
-        player.seek(to: CMTime(seconds: max(0, seconds), preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+        player.seek(to: CMTime(seconds: max(0, seconds), preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
             DispatchQueue.main.async {
+                if !finished {
+                    self?.note(String(format: "The seek to %.1f s was interrupted", seconds))
+                }
                 self?.seeking = false
                 self?.lastBufferingState = nil
                 self?.timeControlChanged()
@@ -399,12 +500,14 @@ final class AVPlayerEngine: PlaybackEngine {
             return
         }
         item.select(group.options[index], in: group)
+        note("Selected the audio track \(group.options[index].displayName)")
         onEvent?(.tracksChanged)
     }
 
     func selectSubtitleTrack(_ id: String?) {}
 
     func stop() {
+        note("Stopped")
         if let timeObserver {
             player.removeTimeObserver(timeObserver)
         }
@@ -524,6 +627,7 @@ final class AVPlayerEngine: PlaybackEngine {
             }
         }
         trackInfo = info
+        tracksChanged()
     }
 
     /// Where the file stores the video at `seconds`, so the stream cache knows exactly which bytes the playhead needs.

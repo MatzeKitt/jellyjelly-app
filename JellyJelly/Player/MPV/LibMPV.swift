@@ -25,6 +25,8 @@ final class LibMPV: @unchecked Sendable {
     let setWakeupCallback: @convention(c) (Handle?, WakeupCallback?, UnsafeMutableRawPointer?) -> Void
     let errorString: @convention(c) (Int32) -> UnsafePointer<CChar>?
     let clientAPIVersion: @convention(c) () -> UInt
+    /// Optional, as only the playback log needs it.
+    let requestLogMessages: (@convention(c) (Handle?, UnsafePointer<CChar>?) -> Int32)?
 
     let renderContextCreate: @convention(c) (UnsafeMutablePointer<OpaquePointer?>?, Handle?, UnsafeMutablePointer<mpv_render_param>?) -> Int32
     let renderContextSetUpdateCallback: @convention(c) (OpaquePointer?, WakeupCallback?, UnsafeMutableRawPointer?) -> Void
@@ -115,6 +117,7 @@ final class LibMPV: @unchecked Sendable {
         self.setWakeupCallback = setWakeupCallback
         self.errorString = errorString
         self.clientAPIVersion = clientAPIVersion
+        self.requestLogMessages = symbol("mpv_request_log_messages", (@convention(c) (Handle?, UnsafePointer<CChar>?) -> Int32).self)
         self.renderContextCreate = renderContextCreate
         self.renderContextSetUpdateCallback = renderContextSetUpdateCallback
         self.renderContextUpdate = renderContextUpdate

@@ -1,6 +1,5 @@
 import Foundation
 import Network
-import os
 
 /// Feeds AVPlayer from a disk cache that a single sequential download keeps filled.
 ///
@@ -93,7 +92,6 @@ final class StreamCache: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     }
 
     private static let filePrefix = "JellyJelly-stream-"
-    private static let log = Logger(subsystem: "media.kitt.JellyJelly", category: "StreamCache")
     /// A running download that reaches a requested byte within this distance is kept instead of restarted.
     private static let reuseDistance = 16 << 20
     /// How far before the playhead the last keyframe may lie.
@@ -102,6 +100,15 @@ final class StreamCache: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private static let sendChunkBytes = 1 << 20
     private static let maxHeaderBytes = 16 << 10
     private static let maxFailures = 6
+
+    private static func note(_ message: String, level: PlaybackLog.Level = .info) {
+        PlaybackLog.shared.log("Cache", message, level: level)
+    }
+
+    /// A byte offset or count in megabytes, which reads easier in the log than bytes.
+    private static func mb(_ bytes: Int) -> String {
+        String(format: "%.1f MB", Double(bytes) / 1_048_576)
+    }
 
     /// All state below is confined to this queue, which also runs the server and session callbacks.
     private let queue = DispatchQueue(label: "media.kitt.JellyJelly.stream-cache")
@@ -193,7 +200,7 @@ final class StreamCache: NSObject, URLSessionDataDelegate, @unchecked Sendable {
                     case .ready:
                         url = listener?.port.flatMap { self?.serverURL(port: $0.rawValue) }
                     case let .failed(error):
-                        Self.log.error("The cache server stopped: \(error.localizedDescription, privacy: .public)")
+                        Self.note("The cache server stopped: \(PlaybackLog.describe(error))", level: .error)
                         url = nil
                     case .cancelled:
                         url = nil
@@ -220,6 +227,9 @@ final class StreamCache: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     /// Stops downloading and deletes the cache file.
     func close() {
         queue.async { [self] in
+            if !closed {
+                Self.note("Closed after downloading \(Self.mb(Int(downloadedBytes))), \(errorCount) download errors")
+            }
             closed = true
             task?.cancel()
             task = nil
@@ -297,6 +307,9 @@ final class StreamCache: NSObject, URLSessionDataDelegate, @unchecked Sendable {
             return
         }
         connection.stateUpdateHandler = { [weak self, weak connection] state in
+            if case let .failed(error) = state {
+                Self.note("A connection from AVPlayer failed: \(error.localizedDescription)", level: .warning)
+            }
             switch state {
             case .failed, .cancelled:
                 if let self, let connection {
@@ -333,16 +346,25 @@ final class StreamCache: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         let lines = head.components(separatedBy: "\r\n")
         let requestLine = lines.first?.split(separator: " ") ?? []
         guard requestLine.count >= 2, ["GET", "HEAD"].contains(requestLine[0]), requestLine[1].hasPrefix("/\(token)/") else {
+            Self.note("Rejected a request that isn't for this video: \(requestLine.first ?? "?")", level: .warning)
             send(head: "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", on: connection, closing: true)
             return
         }
         var range = RequestedRange.all
+        var rangeHeader: String?
         for line in lines.dropFirst() {
             let field = line.split(separator: ":", maxSplits: 1)
             if field.count == 2, field[0].trimmingCharacters(in: .whitespaces).lowercased() == "range" {
-                range = RequestedRange(header: field[1].trimmingCharacters(in: .whitespaces))
+                rangeHeader = field[1].trimmingCharacters(in: .whitespaces)
+                range = RequestedRange(header: rangeHeader ?? "")
             }
         }
+        let cachedNote = if case let .from(start, _) = range {
+            contiguousEnd(from: start).map { " (\(Self.mb($0 - start)) of it cached)" } ?? " (not cached)"
+        } else {
+            ""
+        }
+        Self.note("AVPlayer requests \(requestLine[0]) \(rangeHeader ?? "the whole file")\(cachedNote), \(readers.count) other requests open")
         readers.append(Reader(connection: connection, range: range, isHead: requestLine[0] == "HEAD"))
         serve()
     }
@@ -376,11 +398,14 @@ final class StreamCache: NSObject, URLSessionDataDelegate, @unchecked Sendable {
                 }
                 data = read
             } catch {
-                Self.log.error("Reading the cache file failed: \(error.localizedDescription, privacy: .public)")
+                Self.note("Reading the cache file failed: \(PlaybackLog.describe(error))", level: .error)
                 continue
             }
             reader.isSending = true
             reader.connection.send(content: data, completion: .contentProcessed { [weak self, weak reader] error in
+                if let error {
+                    Self.note("Sending to AVPlayer failed: \(error.localizedDescription)", level: .warning)
+                }
                 guard let self, let reader, error == nil else {
                     return
                 }
@@ -394,6 +419,7 @@ final class StreamCache: NSObject, URLSessionDataDelegate, @unchecked Sendable {
 
     private func sendHead(of reader: Reader, contentLength: Int) {
         guard reader.resolve(contentLength: contentLength), let end = reader.end else {
+            Self.note("Answered 416: the requested range lies outside the file of \(Self.mb(contentLength))", level: .warning)
             readers.removeAll { $0 === reader }
             send(head: "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */\(contentLength)\r\nContent-Length: 0\r\n\r\n",
                  on: reader.connection)
@@ -458,6 +484,7 @@ final class StreamCache: NSObject, URLSessionDataDelegate, @unchecked Sendable {
             if target == nil, keepsReadingAhead() {
                 return
             }
+            Self.note("Stopping the download at \(Self.mb(taskOffset))" + (target.map { " to continue at \(Self.mb($0))" } ?? ", the read-ahead is full"))
             task?.cancel()
             task = nil
         }
@@ -530,6 +557,8 @@ final class StreamCache: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         let task = session.dataTask(with: request)
         self.task = task
         taskOffset = offset
+        let purpose = requestedOffset() == offset ? "for AVPlayer" : "to read ahead"
+        Self.note("Downloading \(request.value(forHTTPHeaderField: "Range") ?? "")" + " from \(Self.mb(offset)) \(purpose)")
         task.resume()
     }
 
@@ -540,6 +569,10 @@ final class StreamCache: NSObject, URLSessionDataDelegate, @unchecked Sendable {
             return
         }
         let total = (response.value(forHTTPHeaderField: "Content-Range")?.split(separator: "/").last).flatMap { Int($0) }
+        if contentLength == nil || !(200..<300).contains(response.statusCode) {
+            Self.note("The server answered \(response.statusCode), " + (response.value(forHTTPHeaderField: "Content-Range").map { "range \($0)" } ?? "\(response.expectedContentLength) bytes")
+                + ", \(response.mimeType ?? "no type")")
+        }
         switch response.statusCode {
         case 206 where total != nil:
             contentLength = total
@@ -565,7 +598,7 @@ final class StreamCache: NSObject, URLSessionDataDelegate, @unchecked Sendable {
             try file.seek(toOffset: UInt64(taskOffset))
             try file.write(contentsOf: data)
         } catch {
-            Self.log.error("Writing the cache file failed: \(error.localizedDescription, privacy: .public)")
+            Self.note("Writing the cache file failed: \(PlaybackLog.describe(error))", level: .error)
             return
         }
         cached.insert(integersIn: taskOffset..<(taskOffset + data.count))
@@ -588,21 +621,28 @@ final class StreamCache: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         }
         self.task = nil
         if let error {
-            downloadFailed(error.localizedDescription)
+            downloadFailed(error.localizedDescription, detail: PlaybackLog.describe(error))
         } else {
+            Self.note("Download done at \(Self.mb(taskOffset))")
             scheduleDownload()
         }
     }
 
     /// Retries with growing delays, and gives up on the waiting requests after several failures in a row.
-    private func downloadFailed(_ message: String) {
+    ///
+    /// - Parameters:
+    ///   - message: What went wrong, for the stats.
+    ///   - detail: Everything known about it, for the log.
+    private func downloadFailed(_ message: String, detail: String? = nil) {
         task?.cancel()
         task = nil
         failures += 1
         errorCount += 1
         lastError = message
-        Self.log.error("Download failed (\(self.failures) in a row): \(message, privacy: .public)")
+        Self.note("Download failed (\(failures) in a row): \(detail ?? message)", level: .error)
         guard failures <= Self.maxFailures else {
+            Self.note("Giving up after \(failures) failed downloads in a row; closing the \(readers.count) requests AVPlayer is waiting for",
+                      level: .error)
             readers.forEach { $0.connection.cancel() }
             readers = []
             failures = 0

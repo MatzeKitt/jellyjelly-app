@@ -163,7 +163,8 @@ final class JellyfinClient: @unchecked Sendable {
         return components.url!
     }
 
-    private func request(_ method: String, _ path: String, query: [URLQueryItem] = [], body: Data? = nil) async throws -> Data {
+    private func request(_ method: String, _ path: String, query: [URLQueryItem] = [], body: Data? = nil,
+                         contentType: String = "application/json") async throws -> Data {
         let url = url(path, query: query)
         try await checkReachable()
         var request = URLRequest(url: url)
@@ -172,7 +173,7 @@ final class JellyfinClient: @unchecked Sendable {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let body {
             request.httpBody = body
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue(contentType, forHTTPHeaderField: "Content-Type")
         }
         let data: Data
         let response: URLResponse
@@ -804,6 +805,15 @@ final class JellyfinClient: @unchecked Sendable {
             URLQueryItem(name: "deviceId", value: identity.deviceId),
             URLQueryItem(name: "playSessionId", value: playSessionId),
         ])
+    }
+
+    /// Saves a log in the server's log folder, which its dashboard lists under Logs.
+    ///
+    /// - Returns: The name the server gave the file.
+    func uploadClientLog(_ text: String) async throws -> String {
+        let data = try await request("POST", "/ClientLog/Document", body: Data(text.utf8), contentType: "text/plain")
+        let response: ClientLogResponse = try decode(data)
+        return response.fileName ?? ""
     }
 
     /// The session the server keeps for this device, used to verify the play method.
