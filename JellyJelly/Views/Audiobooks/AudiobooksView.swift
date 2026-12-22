@@ -54,12 +54,12 @@ struct AudiobooksView: View {
     @State private var descending = false
     @State private var hideFinished = false
     @State private var filterText = ""
+    @State private var showsFilter = false
 
     private var shown: [Audiobook] {
-        let term = filterText.trimmingCharacters(in: .whitespaces)
+        let term = FilterTerm(filterText)
         let filtered = books.filter { book in
-            (!hideFinished || !book.isFinished)
-                && (term.isEmpty || book.title.localizedCaseInsensitiveContains(term) || (book.author ?? "").localizedCaseInsensitiveContains(term))
+            (!hideFinished || !book.isFinished) && term.matches([book.title, book.author])
         }
         let sorted = filtered.sorted(by: sort.ascending)
         return descending ? sorted.reversed() : sorted
@@ -140,6 +140,8 @@ struct AudiobooksView: View {
                 }
             }
         }
+        // Outside the letter index, which then keeps clear of the bar.
+        .filterBar(text: $filterText, isPresented: $showsFilter)
         .pullToRefresh {
             await load()
         }
@@ -158,24 +160,18 @@ struct AudiobooksView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 18) {
-            PageTitle(title: library.displayName, subtitle: books.isEmpty ? nil : String(localized: "\(books.count) audiobooks"))
-            Group {
+            PageTitle(title: library.displayName, subtitle: books.isEmpty ? nil : String(localized: "\(books.count) audiobooks")) {
                 if Metrics.isPhone {
-                    // The filter field gets a line of its own, so it doesn't squeeze the chips.
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack(spacing: 10) {
-                            sortMenu
-                            hideFinishedChip
-                        }
-                        filterField(width: nil)
-                    }
-                } else {
-                    HStack(spacing: 10) {
-                        sortMenu
-                        hideFinishedChip
-                        Spacer()
-                        filterField(width: 160)
-                    }
+                    FilterButton(isPresented: $showsFilter, isActive: !filterText.isEmpty)
+                }
+            }
+            HStack(spacing: 10) {
+                sortMenu
+                hideFinishedChip
+                // The iPhone and iPad have a button beside the title instead.
+                if !Metrics.filtersWithButton {
+                    Spacer()
+                    FilterField(text: $filterText)
                 }
             }
             .padding(.horizontal, Metrics.pagePadding)
@@ -216,20 +212,6 @@ struct AudiobooksView: View {
         }
         .buttonStyle(.appPlain)
         .fixedSize()
-    }
-
-    /// A fixed width beside the chips, or the whole line when it has one of its own.
-    private func filterField(width: CGFloat?) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: "line.3.horizontal.decrease")
-                .foregroundStyle(palette.tertiaryText)
-            PlainTextField("Filter", text: $filterText)
-                .frame(width: width)
-                .frame(maxWidth: width == nil ? .infinity : nil)
-        }
-        .padding(.horizontal, 12)
-        .frame(height: Metrics.isTV ? 40 : 32)
-        .filterFieldBackground()
     }
 
     private func load() async {

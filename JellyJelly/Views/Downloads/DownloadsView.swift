@@ -7,6 +7,8 @@ struct DownloadsView: View {
 
     /// The tab shown; none is All.
     @State private var selectedKind: DownloadKind?
+    @State private var filterText = ""
+    @State private var showsFilter = false
 
     private var downloads: DownloadManager { app.downloads }
 
@@ -15,7 +17,8 @@ struct DownloadsView: View {
         let kinds = DownloadKind.allCases.filter { kind in records.contains { self.kind(of: $0) == kind } }
         // A tab whose last download is gone goes back to All.
         let shownKind = kinds.contains { $0 == selectedKind } ? selectedKind : nil
-        let shown = records.filter { shownKind == nil || kind(of: $0) == shownKind }
+        let term = FilterTerm(filterText)
+        let shown = records.filter { (shownKind == nil || kind(of: $0) == shownKind) && term.matches($0.item) }
         let pending = shown.filter { !$0.isComplete }.sorted { $0.addedAt < $1.addedAt }
         let completed = shown.filter(\.isComplete)
         // All shows each kind under its own heading, unless everything is of one kind.
@@ -23,10 +26,19 @@ struct DownloadsView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 36) {
                 VStack(alignment: .leading, spacing: 18) {
-                    PageTitle(title: String(localized: "Downloads"), subtitle: subtitle)
-                    if kinds.count > 1 {
-                        tabs(kinds, shown: shownKind)
+                    PageTitle(title: String(localized: "Downloads"), subtitle: subtitle) {
+                        if Metrics.filtersWithButton, !records.isEmpty {
+                            FilterButton(isPresented: $showsFilter, isActive: !filterText.isEmpty)
+                        }
                     }
+                    if !records.isEmpty {
+                        controls(kinds, shown: shownKind)
+                    }
+                }
+
+                if shown.isEmpty, !records.isEmpty {
+                    EmptyStateView(systemImage: "line.3.horizontal.decrease", title: String(localized: "Nothing to show"), message: String(localized: "Try a different filter."))
+                        .frame(height: 400)
                 }
 
                 if !pending.isEmpty {
@@ -62,6 +74,7 @@ struct DownloadsView: View {
         }
         .scrollIndicators(.never)
         .ignoresSafeArea(edges: .top)
+        .filterBar(text: $filterText, isPresented: $showsFilter)
         .pullToRefresh {
             await downloads.refreshUserData()
         }
@@ -91,6 +104,26 @@ struct DownloadsView: View {
             return .music
         }
         return app.isYouTube(item) ? .youTube : .video
+    }
+
+    /// The tabs, if there's more than one kind, and the filter, which the iPhone and iPad have beside the title instead.
+    @ViewBuilder
+    private func controls(_ kinds: [DownloadKind], shown: DownloadKind?) -> some View {
+        if Metrics.filtersWithButton {
+            if kinds.count > 1 {
+                tabs(kinds, shown: shown)
+            }
+        } else {
+            HStack(spacing: 10) {
+                if kinds.count > 1 {
+                    tabs(kinds, shown: shown)
+                } else {
+                    Spacer()
+                }
+                FilterField(text: $filterText)
+            }
+            .padding(.trailing, Metrics.pagePadding)
+        }
     }
 
     /// All, then one chip for each kind of download; on the iPhone, they scroll sideways when they don't fit.

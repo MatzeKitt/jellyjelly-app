@@ -2040,6 +2040,16 @@
         }
       }
     },
+    "Clear Filter" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filter zurücksetzen"
+          }
+        }
+      }
+    },
     "Clear Genres" : {
       "localizations" : {
         "de" : {

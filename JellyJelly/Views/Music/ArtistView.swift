@@ -9,12 +9,19 @@ struct ArtistView: View {
     @State private var albums: [BaseItem] = []
     @State private var appearsOn: [BaseItem] = []
     @State private var loaded = false
+    @State private var filterText = ""
+    @State private var showsFilter = false
 
     init(artist: BaseItem) {
         _artist = State(initialValue: artist)
     }
 
     var body: some View {
+        let term = FilterTerm(filterText)
+        let shownSongs = topSongs.filter(term.matches)
+        let shownAlbums = albums.filter(term.matches)
+        let shownAppearsOn = appearsOn.filter(term.matches)
+        let hasContent = !topSongs.isEmpty || !albums.isEmpty || !appearsOn.isEmpty
         ScrollView {
             VStack(alignment: .leading, spacing: 36) {
                 MusicHeader(kind: String(localized: "Artist"), title: artist.displayName,
@@ -48,6 +55,10 @@ struct ArtistView: View {
                     }
                     .buttonStyle(CircleIconButtonStyle(size: 42, active: artist.isFavorite))
                     .help(artist.isFavorite ? "Remove from Favorites" : "Add to Favorites")
+
+                    if Metrics.filtersWithButton {
+                        FilterButton(isPresented: $showsFilter, isActive: !filterText.isEmpty)
+                    }
                 }
 
                 if let overview = artist.overview, !overview.isEmpty {
@@ -58,14 +69,25 @@ struct ArtistView: View {
 
                 if !loaded {
                     LoadingView().frame(height: 240)
+                } else if hasContent {
+                    if !Metrics.filtersWithButton {
+                        FilterRow(text: $filterText)
+                            .padding(.horizontal, Metrics.pagePadding)
+                            .padding(.bottom, -12)
+                    }
+                    if shownSongs.isEmpty, shownAlbums.isEmpty, shownAppearsOn.isEmpty {
+                        EmptyStateView(systemImage: "line.3.horizontal.decrease", title: String(localized: "Nothing to show"), message: String(localized: "Try a different filter."))
+                            .frame(height: 240)
+                    }
                 }
 
-                if !topSongs.isEmpty {
+                if !shownSongs.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
                         SectionHeader(title: String(localized: "Top Songs"))
                             .padding(.horizontal, Metrics.pagePadding)
                         VStack(spacing: 2) {
-                            ForEach(Array(topSongs.enumerated()), id: \.element.id) { index, song in
+                            // Each song keeps its rank, and the top songs play from there.
+                            ForEach(Array(topSongs.enumerated()).filter { term.matches($0.element) }, id: \.element.id) { index, song in
                                 TrackRow(item: song, number: index + 1, showsArtwork: true, showsArtist: false, showsAlbum: true) {
                                     app.music.play(topSongs, startingAt: index)
                                 }
@@ -75,12 +97,12 @@ struct ArtistView: View {
                     }
                 }
 
-                if !albums.isEmpty {
+                if !shownAlbums.isEmpty {
                     VStack(alignment: .leading, spacing: 16) {
-                        SectionHeader(title: String(localized: "Albums"), subtitle: "\(albums.count)")
+                        SectionHeader(title: String(localized: "Albums"), subtitle: "\(shownAlbums.count)")
                             .padding(.horizontal, Metrics.pagePadding)
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: Metrics.compact(170, phone: 145), maximum: 200), spacing: Metrics.compact(22, phone: 12), alignment: .top)], alignment: .leading, spacing: 26) {
-                            ForEach(albums) { album in
+                            ForEach(shownAlbums) { album in
                                 MusicCard(item: album, width: Metrics.compact(170, phone: 145), subtitle: album.productionYear.map(String.init) ?? "")
                             }
                         }
@@ -88,9 +110,9 @@ struct ArtistView: View {
                     }
                 }
 
-                if !appearsOn.isEmpty {
+                if !shownAppearsOn.isEmpty {
                     Shelf(title: String(localized: "Appears On")) {
-                        ForEach(appearsOn) { album in
+                        ForEach(shownAppearsOn) { album in
                             MusicCard(item: album)
                         }
                     }
@@ -100,6 +122,7 @@ struct ArtistView: View {
         }
         .scrollIndicators(.never)
         .ignoresSafeArea(edges: .top)
+        .filterBar(text: $filterText, isPresented: $showsFilter)
         .pullToRefresh {
             await load()
         }

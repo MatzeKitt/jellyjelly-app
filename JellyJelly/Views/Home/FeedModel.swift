@@ -11,8 +11,12 @@ final class FeedModel {
     private(set) var hasLoaded = false
     private(set) var error: String?
     var channelFilter: String?
+    /// What the server searches the videos' titles for.
+    var searchTerm: String?
 
     let pageSize: Int
+    /// Counts the fetches, so one that finishes after a later one doesn't replace its videos.
+    private var fetchGeneration = 0
 
     init(pageSize: Int = 48) {
         self.pageSize = pageSize
@@ -59,8 +63,14 @@ final class FeedModel {
             hasLoaded = true
             return
         }
+        fetchGeneration += 1
+        let generation = fetchGeneration
         isLoading = true
-        defer { isLoading = false }
+        defer {
+            if generation == fetchGeneration {
+                isLoading = false
+            }
+        }
 
         let settings = app.settings
         var query = ItemQuery()
@@ -68,6 +78,7 @@ final class FeedModel {
         query.sortBy = settings.feedOrder.sortBy
         query.sortOrder = Array(repeating: settings.feedOldestFirst ? "Ascending" : "Descending", count: query.sortBy.count)
         query.isPlayed = settings.feedIncludeWatched ? nil : false
+        query.searchTerm = searchTerm
         query.limit = limit
         query.fields = ["Overview", "PrimaryImageAspectRatio", "DateCreated", "Path"]
         do {
@@ -88,10 +99,16 @@ final class FeedModel {
                 }
                 merged = Array(merged.prefix(limit))
             }
+            guard generation == fetchGeneration else {
+                return
+            }
             items = merged
             total = totalCount
             error = nil
         } catch {
+            guard generation == fetchGeneration else {
+                return
+            }
             self.error = error.localizedDescription
         }
         hasLoaded = true

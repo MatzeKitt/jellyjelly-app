@@ -144,13 +144,26 @@ struct FavoritesView: View {
 
     @State private var items: [BaseItem] = []
     @State private var loaded = false
+    @State private var filterText = ""
+    @State private var showsFilter = false
 
     var body: some View {
+        let shown = items.filter(FilterTerm(filterText).matches)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 36) {
-                PageTitle(title: String(localized: "Favorites"))
+                VStack(alignment: .leading, spacing: 18) {
+                    PageTitle(title: String(localized: "Favorites")) {
+                        if Metrics.filtersWithButton, !items.isEmpty {
+                            FilterButton(isPresented: $showsFilter, isActive: !filterText.isEmpty)
+                        }
+                    }
+                    if !items.isEmpty, !Metrics.filtersWithButton {
+                        FilterRow(text: $filterText)
+                            .padding(.horizontal, Metrics.pagePadding)
+                    }
+                }
 
-                let channels = items.filter { $0.isSeries && app.isYouTube($0) }
+                let channels = shown.filter { $0.isSeries && app.isYouTube($0) }
                 if !channels.isEmpty {
                     Shelf(title: String(localized: "Channels")) {
                         ForEach(channels) { channel in
@@ -158,33 +171,37 @@ struct FavoritesView: View {
                         }
                     }
                 }
-                let videos = items.filter { $0.isEpisode && app.isYouTube($0) }
+                let videos = shown.filter { $0.isEpisode && app.isYouTube($0) }
                 if !videos.isEmpty {
                     VStack(alignment: .leading, spacing: 16) {
                         SectionHeader(title: String(localized: "Videos")).padding(.horizontal, Metrics.pagePadding)
                         VideoGrid(items: videos) { app.play($0) }
                     }
                 }
-                let movies = items.filter(\.isMovie)
+                let movies = shown.filter(\.isMovie)
                 if !movies.isEmpty {
                     Shelf(title: String(localized: "Movies")) {
                         ForEach(movies) { item in PosterCard(item: item) { app.open(item) } }
                     }
                 }
-                let shows = items.filter { $0.isSeries && !app.isYouTube($0) }
+                let shows = shown.filter { $0.isSeries && !app.isYouTube($0) }
                 if !shows.isEmpty {
                     Shelf(title: String(localized: "Shows")) {
                         ForEach(shows) { item in PosterCard(item: item) { app.open(item) } }
                     }
                 }
-                let episodes = items.filter { ($0.isEpisode || $0.type == ItemType.video) && !app.isYouTube($0) }
+                let episodes = shown.filter { ($0.isEpisode || $0.type == ItemType.video) && !app.isYouTube($0) }
                 if !episodes.isEmpty {
                     Shelf(title: String(localized: "Episodes")) {
                         ForEach(episodes) { item in LandscapeCard(item: item) { app.open(item) } }
                     }
                 }
-                MusicResults(items: items)
-                AudiobookResults(items: items)
+                MusicResults(items: shown)
+                AudiobookResults(items: shown)
+                if shown.isEmpty, !items.isEmpty {
+                    EmptyStateView(systemImage: "line.3.horizontal.decrease", title: String(localized: "Nothing to show"), message: String(localized: "Try a different filter."))
+                        .frame(height: 400)
+                }
                 if loaded && items.isEmpty {
                     EmptyStateView(systemImage: "heart", title: String(localized: "No favorites yet"),
                                    message: platformText(mac: String(localized: "Right-click any video, channel, movie, or show and choose “Add to Favorites”."), touch: String(localized: "Touch and hold any video, channel, movie, or show and choose “Add to Favorites”.")))
@@ -195,6 +212,7 @@ struct FavoritesView: View {
         }
         .scrollIndicators(.never)
         .ignoresSafeArea(edges: .top)
+        .filterBar(text: $filterText, isPresented: $showsFilter)
         .pullToRefresh {
             await load()
         }

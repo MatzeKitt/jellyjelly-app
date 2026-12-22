@@ -8,15 +8,31 @@ struct SubscriptionsView: View {
     @State private var feed = FeedModel(pageSize: 60)
     @State private var inProgress: [BaseItem] = []
     @State private var recentlyWatched: [BaseItem] = []
+    @State private var filterText = ""
+    @State private var showsFilter = false
 
     var body: some View {
+        // The feed is searched on the server, as it loads in pages; the shelves are filtered here.
+        let term = FilterTerm(filterText)
+        let keepWatching = inProgress.filter(term.matches)
+        let watched = recentlyWatched.filter(term.matches)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 36) {
-                PageTitle(title: String(localized: "Subscriptions"), subtitle: String(localized: "\(app.channels.count) channels"))
+                VStack(alignment: .leading, spacing: 18) {
+                    PageTitle(title: String(localized: "Subscriptions"), subtitle: String(localized: "\(app.channels.count) channels")) {
+                        if Metrics.filtersWithButton {
+                            FilterButton(isPresented: $showsFilter, isActive: !filterText.isEmpty)
+                        }
+                    }
+                    if !Metrics.filtersWithButton {
+                        FilterRow(text: $filterText)
+                            .padding(.horizontal, Metrics.pagePadding)
+                    }
+                }
 
-                if !inProgress.isEmpty {
+                if !keepWatching.isEmpty {
                     Shelf(title: String(localized: "Keep Watching")) {
-                        ForEach(inProgress) { item in
+                        ForEach(keepWatching) { item in
                             LandscapeCard(item: item, width: 300) {
                                 app.play(item)
                             }
@@ -26,9 +42,9 @@ struct SubscriptionsView: View {
 
                 FeedSection(feed: feed, limit: nil)
 
-                if !recentlyWatched.isEmpty {
+                if !watched.isEmpty {
                     Shelf(title: String(localized: "Recently Watched")) {
-                        ForEach(recentlyWatched) { item in
+                        ForEach(watched) { item in
                             LandscapeCard(item: item, width: 300) {
                                 app.play(item)
                             }
@@ -40,12 +56,28 @@ struct SubscriptionsView: View {
         }
         .scrollIndicators(.never)
         .ignoresSafeArea(edges: .top)
+        .filterBar(text: $filterText, isPresented: $showsFilter)
         .pullToRefresh {
             await app.loadChannels()
             await load()
         }
         .task(id: app.refreshGeneration) {
             await load()
+        }
+        .task(id: filterText) {
+            let term = filterText.trimmingCharacters(in: .whitespaces)
+            // From two characters on, like in the library.
+            let searchTerm = term.count >= 2 ? term : nil
+            guard searchTerm != feed.searchTerm else {
+                return
+            }
+            // Waits for a pause in typing, so not every keystroke reloads the feed.
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else {
+                return
+            }
+            feed.searchTerm = searchTerm
+            await feed.reload(app)
         }
         .onChange(of: app.lastChange) { _, change in
             feed.apply(change, includeWatched: app.settings.feedIncludeWatched)
@@ -89,16 +121,22 @@ struct SubscriptionsView: View {
     }
 }
 
-struct PageTitle: View {
+/// A page's title, with an optional button at its trailing edge, like the iPhone's filter.
+struct PageTitle<Accessory: View>: View {
     var title: String
     var subtitle: String?
+    @ViewBuilder var accessory: Accessory
     @Environment(\.palette) private var palette
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.system(size: 34, weight: .heavy))
-                .foregroundStyle(palette.text)
+            HStack(alignment: .center, spacing: 12) {
+                Text(title)
+                    .font(.system(size: 34, weight: .heavy))
+                    .foregroundStyle(palette.text)
+                Spacer(minLength: 0)
+                accessory
+            }
             if let subtitle {
                 Text(subtitle)
                     .font(.system(size: 14, weight: .medium))
@@ -107,5 +145,13 @@ struct PageTitle: View {
         }
         .padding(.horizontal, Metrics.pagePadding)
         .pageTopPadding(52)
+    }
+}
+
+extension PageTitle where Accessory == EmptyView {
+    init(title: String, subtitle: String? = nil) {
+        self.init(title: title, subtitle: subtitle) {
+            EmptyView()
+        }
     }
 }

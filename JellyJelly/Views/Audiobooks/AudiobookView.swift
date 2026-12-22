@@ -9,6 +9,8 @@ struct AudiobookView: View {
     @Environment(\.palette) private var palette
     @State private var book: Audiobook?
     @State private var failure: String?
+    @State private var filterText = ""
+    @State private var showsFilter = false
 
     var body: some View {
         ScrollView {
@@ -23,6 +25,7 @@ struct AudiobookView: View {
         }
         .scrollIndicators(.never)
         .ignoresSafeArea(edges: .top)
+        .filterBar(text: $filterText, isPresented: $showsFilter)
         .pullToRefresh {
             await load()
         }
@@ -84,6 +87,10 @@ struct AudiobookView: View {
 
                 AudiobookDownloadButton(book: book)
 
+                if Metrics.filtersWithButton, book.chapters.count > 1 {
+                    FilterButton(isPresented: $showsFilter, isActive: !filterText.isEmpty)
+                }
+
                 Menu {
                     AudiobookMenuItems(book: book, app: app)
                 } label: {
@@ -107,10 +114,25 @@ struct AudiobookView: View {
             }
 
             VStack(alignment: .leading, spacing: 12) {
-                SectionHeader(title: String(localized: "Chapters"), subtitle: String(localized: "\(book.chapters.count) chapters"))
+                let term = FilterTerm(filterText)
+                let chapters = book.chapters.filter { term.matches([$0.title]) }
+                if book.chapters.count > 1, !Metrics.filtersWithButton {
+                    HStack(alignment: .center) {
+                        chaptersHeader(book)
+                        Spacer()
+                        FilterField(text: $filterText)
+                    }
                     .padding(.horizontal, Metrics.pagePadding)
+                } else {
+                    chaptersHeader(book)
+                        .padding(.horizontal, Metrics.pagePadding)
+                }
+                if chapters.isEmpty, !book.chapters.isEmpty {
+                    EmptyStateView(systemImage: "line.3.horizontal.decrease", title: String(localized: "Nothing to show"), message: String(localized: "Try a different filter."))
+                        .frame(height: 240)
+                }
                 LazyVStack(spacing: 2) {
-                    ForEach(book.chapters) { chapter in
+                    ForEach(chapters) { chapter in
                         ChapterRow(chapter: chapter, isCurrent: chapter.id == current?.id, isPlaying: loaded && app.music.isPlaying,
                                    isDone: book.isFinished || chapter.end <= position) {
                             app.playAudiobook(book, from: chapter)
@@ -121,6 +143,10 @@ struct AudiobookView: View {
             }
         }
         .padding(.bottom, 60)
+    }
+
+    private func chaptersHeader(_ book: Audiobook) -> some View {
+        SectionHeader(title: String(localized: "Chapters"), subtitle: String(localized: "\(book.chapters.count) chapters"))
     }
 
     private func progress(_ book: Audiobook, position: Double, chapter: BookChapter?) -> some View {

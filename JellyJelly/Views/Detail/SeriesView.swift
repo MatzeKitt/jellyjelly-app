@@ -9,12 +9,15 @@ struct SeriesView: View {
     @State private var selectedSeason: String?
     @State private var episodes: [BaseItem] = []
     @State private var nextUp: BaseItem?
+    @State private var filterText = ""
+    @State private var showsFilter = false
 
     init(series: BaseItem) {
         _series = State(initialValue: series)
     }
 
     var body: some View {
+        let shown = episodes.filter(FilterTerm(filterText).matches)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 32) {
                 BackdropHeader(imageURL: app.client?.backdropURL(series), height: 600) {
@@ -25,8 +28,14 @@ struct SeriesView: View {
                     seasonPicker
                 }
 
+                if shown.isEmpty, !episodes.isEmpty {
+                    EmptyStateView(systemImage: "line.3.horizontal.decrease", title: String(localized: "Nothing to show"), message: String(localized: "Try a different filter."))
+                        .frame(height: 240)
+                }
+
                 LazyVStack(alignment: .leading, spacing: 14) {
-                    ForEach(episodes) { episode in
+                    ForEach(shown) { episode in
+                        // Up next continues with the season's following episodes, matching the filter or not.
                         EpisodeRow(episode: episode) {
                             let index = episodes.firstIndex { $0.id == episode.id } ?? 0
                             app.play(episode, queue: Array(episodes[(index + 1)...]))
@@ -43,6 +52,7 @@ struct SeriesView: View {
         }
         .scrollIndicators(.never)
         .ignoresSafeArea(edges: .top)
+        .filterBar(text: $filterText, isPresented: $showsFilter)
         .pullToRefresh {
             await load()
         }
@@ -124,6 +134,10 @@ struct SeriesView: View {
                 .buttonStyle(CircleIconButtonStyle(size: 42, active: series.isFavorite))
 
                 ContainerDownloadButton(container: series, title: String(localized: "Download Series"), round: true)
+
+                if Metrics.filtersWithButton {
+                    FilterButton(isPresented: $showsFilter, isActive: !filterText.isEmpty)
+                }
             }
         }
     }
@@ -140,6 +154,7 @@ struct SeriesView: View {
             : String(localized: "Play \(label)", comment: "Play the episode with this season/episode label")
     }
 
+    /// The seasons, the selected one's buttons, and the filter, which the iPhone and iPad have among the series' buttons instead.
     private var seasonPicker: some View {
         HStack(spacing: 10) {
             ScrollView(.horizontal, showsIndicators: false) {
@@ -176,6 +191,9 @@ struct SeriesView: View {
                 .buttonStyle(AccentButtonStyle(prominent: false))
 
                 ContainerDownloadButton(container: season, title: String(localized: "Download Season"), fontSize: 12)
+            }
+            if !Metrics.filtersWithButton {
+                FilterField(text: $filterText)
             }
         }
         .padding(.horizontal, Metrics.pagePadding)

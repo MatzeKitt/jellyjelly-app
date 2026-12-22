@@ -8,6 +8,8 @@ struct AlbumView: View {
     @State private var tracks: [BaseItem] = []
     @State private var moreByArtist: [BaseItem] = []
     @State private var loaded = false
+    @State private var filterText = ""
+    @State private var showsFilter = false
 
     init(album: BaseItem) {
         _album = State(initialValue: album)
@@ -44,6 +46,10 @@ struct AlbumView: View {
 
                     MusicDownloadButton(container: album, songs: tracks)
 
+                    if Metrics.filtersWithButton {
+                        FilterButton(isPresented: $showsFilter, isActive: !filterText.isEmpty)
+                    }
+
                     Menu {
                         MusicMenuItems(item: album, app: app)
                     } label: {
@@ -58,9 +64,22 @@ struct AlbumView: View {
                 if !loaded {
                     LoadingView().frame(height: 240)
                 } else {
+                    let term = FilterTerm(filterText)
+                    let shown = tracks.filter(term.matches)
                     VStack(alignment: .leading, spacing: 12) {
-                        AlbumTrackList(tracks: tracks, albumArtist: album.albumArtist) { index in
-                            app.music.play(tracks, startingAt: index, from: album)
+                        if !tracks.isEmpty, !Metrics.filtersWithButton {
+                            FilterRow(text: $filterText)
+                                .padding(.horizontal, 12)
+                                .padding(.bottom, 4)
+                        }
+                        if shown.isEmpty, !tracks.isEmpty {
+                            EmptyStateView(systemImage: "line.3.horizontal.decrease", title: String(localized: "Nothing to show"), message: String(localized: "Try a different filter."))
+                                .frame(height: 240)
+                        }
+                        AlbumTrackList(tracks: shown, albumArtist: album.albumArtist) { index in
+                            // The whole album plays, starting with the song.
+                            let start = tracks.firstIndex { $0.id == shown[index].id } ?? 0
+                            app.music.play(tracks, startingAt: start, from: album)
                         }
                         if let footer {
                             Text(footer)
@@ -91,6 +110,7 @@ struct AlbumView: View {
         }
         .scrollIndicators(.never)
         .ignoresSafeArea(edges: .top)
+        .filterBar(text: $filterText, isPresented: $showsFilter)
         .pullToRefresh {
             await load()
         }
