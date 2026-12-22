@@ -1,18 +1,33 @@
 import SwiftUI
 
-/// Everything downloaded for offline use, grouped by series, channel, or album.
+/// Everything downloaded for offline use, in a tab for each kind, grouped by series, channel, or album.
 struct DownloadsView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
 
+    /// The tab shown; none is All.
+    @State private var selectedKind: DownloadKind?
+
     private var downloads: DownloadManager { app.downloads }
 
     var body: some View {
-        let pending = downloads.records.values.filter { !$0.isComplete }.sorted { $0.addedAt < $1.addedAt }
-        let groups = DownloadGroup.groups(from: downloads.records.values.filter(\.isComplete))
+        let records = Array(downloads.records.values)
+        let kinds = DownloadKind.allCases.filter { kind in records.contains { self.kind(of: $0) == kind } }
+        // A tab whose last download is gone goes back to All.
+        let shownKind = kinds.contains { $0 == selectedKind } ? selectedKind : nil
+        let shown = records.filter { shownKind == nil || kind(of: $0) == shownKind }
+        let pending = shown.filter { !$0.isComplete }.sorted { $0.addedAt < $1.addedAt }
+        let completed = shown.filter(\.isComplete)
+        // All shows each kind under its own heading, unless everything is of one kind.
+        let headedKinds = shownKind == nil && kinds.count > 1 ? kinds.filter { kind in completed.contains { self.kind(of: $0) == kind } } : []
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 36) {
-                PageTitle(title: String(localized: "Downloads"), subtitle: subtitle)
+                VStack(alignment: .leading, spacing: 18) {
+                    PageTitle(title: String(localized: "Downloads"), subtitle: subtitle)
+                    if kinds.count > 1 {
+                        tabs(kinds, shown: shownKind)
+                    }
+                }
 
                 if !pending.isEmpty {
                     section(title: String(localized: "Downloading"), subtitle: String(localized: "\(pending.count) items")) {
@@ -22,13 +37,18 @@ struct DownloadsView: View {
                     }
                 }
 
-                ForEach(groups) { group in
-                    section(title: group.title, subtitle: groupSubtitle(group)) {
-                        ForEach(group.records) { record in
-                            DownloadRow(record: record) {
-                                play(record, in: group)
+                if headedKinds.isEmpty {
+                    groupSections(completed)
+                } else {
+                    ForEach(headedKinds) { kind in
+                        let records = completed.filter { self.kind(of: $0) == kind }
+                        VStack(alignment: .leading, spacing: 20) {
+                            kindHeading(kind, records: records)
+                            VStack(alignment: .leading, spacing: 36) {
+                                groupSections(records)
                             }
                         }
+                        .padding(.top, 12)
                     }
                 }
 
@@ -62,9 +82,75 @@ struct DownloadsView: View {
         return parts.joined(separator: " · ")
     }
 
-    private func groupSubtitle(_ group: DownloadGroup) -> String {
-        let bytes = group.records.reduce(Int64(0)) { $0 + ($1.fileBytes ?? 0) }
-        return "\(group.records.count) · \(Format.bytes(Double(bytes)))"
+    private func kind(of record: DownloadRecord) -> DownloadKind {
+        let item = record.item
+        if item.isAudiobook {
+            return .audiobooks
+        }
+        if item.isAudio {
+            return .music
+        }
+        return app.isYouTube(item) ? .youTube : .video
+    }
+
+    /// All, then one chip for each kind of download; on the iPhone, they scroll sideways when they don't fit.
+    private func tabs(_ kinds: [DownloadKind], shown: DownloadKind?) -> some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 10) {
+                Button {
+                    selectedKind = nil
+                } label: {
+                    FilterChip(title: String(localized: "All"), systemImage: "square.grid.2x2.fill", active: shown == nil)
+                }
+                .buttonStyle(.appPlain)
+                .fixedSize()
+                ForEach(kinds) { kind in
+                    Button {
+                        selectedKind = kind
+                    } label: {
+                        FilterChip(title: kind.title, systemImage: kind.systemImage, active: kind == shown)
+                    }
+                    .buttonStyle(.appPlain)
+                    .fixedSize()
+                }
+            }
+            .padding(.horizontal, Metrics.pagePadding)
+        }
+        .scrollIndicators(.never)
+        .scrollClipDisabled()
+    }
+
+    /// The heading of a kind in All, above the sections of its series, channels, and albums.
+    private func kindHeading(_ kind: DownloadKind, records: [DownloadRecord]) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: kind.systemImage)
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(palette.accent)
+            Text(kind.title)
+                .font(.system(size: 28, weight: .heavy))
+                .foregroundStyle(palette.text)
+            Text(summary(records))
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(palette.accent)
+        }
+        .padding(.horizontal, Metrics.pagePadding)
+    }
+
+    private func groupSections(_ records: [DownloadRecord]) -> some View {
+        ForEach(DownloadGroup.groups(from: records)) { group in
+            section(title: group.title, subtitle: summary(group.records)) {
+                ForEach(group.records) { record in
+                    DownloadRow(record: record) {
+                        play(record, in: group)
+                    }
+                }
+            }
+        }
+    }
+
+    private func summary(_ records: [DownloadRecord]) -> String {
+        let bytes = records.reduce(Int64(0)) { $0 + ($1.fileBytes ?? 0) }
+        return "\(records.count) · \(Format.bytes(Double(bytes)))"
     }
 
     private func section(title: String, subtitle: String?, @ViewBuilder rows: () -> some View) -> some View {
@@ -91,6 +177,34 @@ struct DownloadsView: View {
             return
         }
         app.play(record.item, queue: group.records[(index + 1)...].map(\.item))
+    }
+}
+
+/// The kinds of downloads, each with a tab and a heading in All, in the order they're shown.
+private enum DownloadKind: CaseIterable, Identifiable {
+    case video
+    case youTube
+    case audiobooks
+    case music
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .video: String(localized: "Movies & Shows")
+        case .youTube: "YouTube"
+        case .audiobooks: String(localized: "Audiobooks")
+        case .music: String(localized: "Music")
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .video: "film.fill"
+        case .youTube: "play.tv.fill"
+        case .audiobooks: "books.vertical.fill"
+        case .music: "music.note"
+        }
     }
 }
 
