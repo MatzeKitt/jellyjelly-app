@@ -2,8 +2,9 @@
 import SwiftUI
 
 /// Takes the Siri Remote while the player's controls are hidden. Clicking skips the segment or plays what's next
-/// while one is offered, and otherwise plays or pauses; left and right skip back and forward, and up or down show the controls.
-/// While an overlay like Up Next shows, up moves the focus to it instead, and down from it shows the controls.
+/// while one is offered, and otherwise plays or pauses; clicking the left or right of the touch surface skips back
+/// and forward, and swiping shows the controls. While an overlay like Up Next shows, swiping up or right moves
+/// the focus to it instead, and down from it shows the controls.
 struct TVRemoteLayer: View {
     var model: PlayerModel
     /// What the controls focus once they show: the timeline after skipping, so the next press skips again.
@@ -27,15 +28,16 @@ struct TVRemoteLayer: View {
         }
         .buttonStyle(TVBareButtonStyle())
         .ignoresSafeArea()
+        // Swipes don't skip, or there would be no way to reach Up Next's Cancel.
         .onMoveCommand { direction in
             switch direction {
-            case .left:
+            case .left where ArrowPressRecorder.isClick(direction):
                 chromeFocus = .seekBar
                 model.skipBack()
-            case .right:
+            case .right where ArrowPressRecorder.isClick(direction):
                 chromeFocus = .seekBar
                 model.skipForward()
-            case .up where focusOverlay != nil:
+            case .up where focusOverlay != nil, .right where focusOverlay != nil:
                 focusOverlay?()
             default:
                 chromeFocus = .playPause
@@ -46,7 +48,7 @@ struct TVRemoteLayer: View {
 }
 
 /// The player controls for the TV: the title at the top, the timeline and the buttons at the bottom.
-/// The timeline skips back and forward with left and right while it has focus.
+/// The timeline skips back and forward with clicks on the left and right of the touch surface while it has focus.
 struct TVPlayerChrome: View {
     enum Control: Hashable {
         case seekBar
@@ -136,8 +138,8 @@ struct TVPlayerChrome: View {
                 .focused($focus, equals: .seekBar)
                 .onMoveCommand { direction in
                     switch direction {
-                    case .left: model.skipBack()
-                    case .right: model.skipForward()
+                    case .left where ArrowPressRecorder.isClick(direction): model.skipBack()
+                    case .right where ArrowPressRecorder.isClick(direction): model.skipForward()
                     case .down:
                         // Lands on play and pause, rather than on the button closest to the timeline's middle.
                         DispatchQueue.main.async {
@@ -349,6 +351,89 @@ final class MenuPressView: UIView {
 
     @objc private func pressed() {
         action?()
+    }
+}
+
+/// Tells clicks on the left and right of the remote's touch surface, which skip, from swipes, which move the focus:
+/// `onMoveCommand` reports both alike.
+///
+/// A recognizer on the window notes each press on the left or right as it goes down, before the move it causes,
+/// and never recognizes, so the press goes on as usual.
+struct ArrowPressRecorder: UIViewRepresentable {
+    func makeUIView(context: Context) -> ArrowPressView {
+        ArrowPressView()
+    }
+
+    func updateUIView(_ view: ArrowPressView, context: Context) {}
+
+    static func dismantleUIView(_ view: ArrowPressView, coordinator: ()) {
+        view.detach()
+    }
+
+    /// Whether the move comes from a click to the left or the right, rather than a swipe. Answers once per click.
+    @MainActor static func isClick(_ direction: MoveCommandDirection) -> Bool {
+        let type: UIPress.PressType
+        switch direction {
+        case .left: type = .leftArrow
+        case .right: type = .rightArrow
+        default: return false
+        }
+        guard let press = ArrowPressRecognizer.lastPress, press.type == type,
+              // The move comes as the press goes down or up, so a press let go of a while ago is another one's.
+              press.releasedAt.map({ ProcessInfo.processInfo.systemUptime - $0 < 0.3 }) ?? true
+        else {
+            return false
+        }
+        ArrowPressRecognizer.lastPress = nil
+        return true
+    }
+}
+
+final class ArrowPressView: UIView {
+    private let recognizer = ArrowPressRecognizer()
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        detach()
+        window?.addGestureRecognizer(recognizer)
+    }
+
+    func detach() {
+        recognizer.view?.removeGestureRecognizer(recognizer)
+    }
+}
+
+final class ArrowPressRecognizer: UIGestureRecognizer {
+    /// The last press on the left or right, and when it was let go of, if it was.
+    static var lastPress: (type: UIPress.PressType, releasedAt: TimeInterval?)?
+
+    init() {
+        super.init(target: nil, action: nil)
+        allowedPressTypes = [UIPress.PressType.leftArrow, .rightArrow].map { NSNumber(value: $0.rawValue) }
+        allowedTouchTypes = []
+        cancelsTouchesInView = false
+        delaysTouchesEnded = false
+    }
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent) {
+        if let press = presses.first {
+            Self.lastPress = (press.type, nil)
+        }
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent) {
+        release(presses)
+    }
+
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent) {
+        release(presses)
+    }
+
+    private func release(_ presses: Set<UIPress>) {
+        if let press = presses.first, Self.lastPress?.type == press.type, Self.lastPress?.releasedAt == nil {
+            Self.lastPress?.releasedAt = press.timestamp
+        }
+        state = .failed
     }
 }
 
