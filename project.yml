@@ -32,6 +32,7 @@ targets:
       - path: JellyJelly
         excludes:
           - "Vendor/mpv/*.h"
+          - "TopShelf/**"
     dependencies:
       - package: Sparkle
     # Shared schemes, so each platform has its own regardless of what Xcode created per user.
@@ -59,6 +60,7 @@ targets:
           - "App/Updater.swift"
           - "Resources/Info.plist"
           - "Resources/JellyJelly.entitlements"
+          - "TopShelf/**"
       - path: Support/iOS/PrivacyInfo.xcprivacy
         buildPhase: resources
     scheme: {}
@@ -88,12 +90,29 @@ targets:
       - path: Support/iOS/PrivacyInfo.xcprivacy
         buildPhase: resources
       - path: Support/tvOS/Assets.xcassets
+    dependencies:
+      - target: JellyJelly TopShelf
     scheme: {}
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.kittmedia.JellyJelly
         PRODUCT_NAME: JellyJelly
         INFOPLIST_FILE: Support/tvOS/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Support/tvOS/JellyJelly.entitlements
         TARGETED_DEVICE_FAMILY: "3"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+  # Fills the Top Shelf with Home's rows, which the app saves into the App Group container they share.
+  JellyJelly TopShelf:
+    type: app-extension
+    platform: tvOS
+    sources:
+      - path: TopShelf
+      - path: JellyJelly/TopShelf/TopShelfContent.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kittmedia.JellyJelly.TopShelf
+        PRODUCT_NAME: TopShelf
+        INFOPLIST_FILE: TopShelf/Info.plist
+        CODE_SIGN_ENTITLEMENTS: TopShelf/TopShelf.entitlements
+        TARGETED_DEVICE_FAMILY: "3"

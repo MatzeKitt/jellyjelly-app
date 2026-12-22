@@ -70,6 +70,9 @@ struct RootView: View {
             await app.restoreSession()
         }
         #if os(tvOS)
+        .onOpenURL { url in
+            app.openLink(url)
+        }
         .alert(
             app.resumePrompt?.item.displayName ?? "",
             isPresented: Binding(
