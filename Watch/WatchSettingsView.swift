@@ -7,11 +7,6 @@ struct WatchSettingsView: View {
 
     private static let skipIntervals: [Double] = [10, 15, 30, 45, 60]
 
-    /// The intervals to choose from, with one the watch doesn't offer if it was chosen on another device.
-    private static func skipIntervals(including value: Double) -> [Double] {
-        skipIntervals.contains(value) ? skipIntervals : (skipIntervals + [value]).sorted()
-    }
-
     var body: some View {
         @Bindable var settings = app.settings
         List {
@@ -37,12 +32,12 @@ struct WatchSettingsView: View {
             }
             Section("Audiobooks") {
                 Picker("Skip back", selection: $settings.audiobookSkipBack) {
-                    ForEach(Self.skipIntervals(including: settings.audiobookSkipBack), id: \.self) { seconds in
+                    ForEach(Self.skipIntervals, id: \.self) { seconds in
                         Text("\(Int(seconds)) Seconds").tag(seconds)
                     }
                 }
                 Picker("Skip forward", selection: $settings.audiobookSkipForward) {
-                    ForEach(Self.skipIntervals(including: settings.audiobookSkipForward), id: \.self) { seconds in
+                    ForEach(Self.skipIntervals, id: \.self) { seconds in
                         Text("\(Int(seconds)) Seconds").tag(seconds)
                     }
                 }
@@ -57,7 +52,7 @@ struct WatchSettingsView: View {
             Section {
                 Toggle("Sync settings with iCloud", isOn: $settings.syncsWithICloud)
             } footer: {
-                Text("Streaming quality and this setting stay separate on each device.")
+                Text("Syncs the color scheme. Settings for playback stay separate on each device.")
             }
             Section {
                 Button("Remove All Downloads", role: .destructive) {

@@ -292,7 +292,7 @@ struct SettingsView: View {
                 }
 
                 SettingsGroup(title: "Sync", systemImage: "icloud.fill") {
-                    SettingsRow("Sync settings with iCloud", detail: "Keeps the settings the same on all your devices signed in to iCloud, as far as each device offers them. Streaming quality and this setting stay separate on each device.") {
+                    SettingsRow("Sync settings with iCloud", detail: "Keeps the settings the same on all your devices signed in to iCloud, as far as each device offers them. Settings for playback, like speed, subtitles, and streaming quality, stay separate on each device, and so does this setting.") {
                         Toggle("", isOn: $settings.syncsWithICloud).labelsHidden().toggleStyle(.appSwitch)
                     }
                 }

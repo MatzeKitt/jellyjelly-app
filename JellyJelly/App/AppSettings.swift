@@ -295,15 +295,12 @@ final class AppSettings {
         SettingsSync.shared.push(key)
     }
 
-    /// The settings synced with the user's other devices: those this device offers. Volumes and whether the sidebar is
-    /// collapsed are left out, as they belong to the device rather than being settings, and so is the streaming quality
-    /// of music, which depends on each device's connection.
+    /// The settings synced with the user's other devices: those this device offers, except for how videos, music, and
+    /// audiobooks play, like the speed, subtitles, buffering, and streaming quality, which each device keeps for itself.
+    /// Volumes and whether the sidebar is collapsed belong to the device as well.
     private var syncedSettings: [SettingsSync.Setting] {
         var settings: [SettingsSync.Setting] = [
             .init("theme", of: self, \.theme),
-            .init("audiobookRate", of: self, \.audiobookRate) { PlaybackSpeed.options.contains($0) },
-            .init("audiobookSkipBack", of: self, \.audiobookSkipBack) { Self.skipIntervals.contains($0) },
-            .init("audiobookSkipForward", of: self, \.audiobookSkipForward) { Self.skipIntervals.contains($0) },
         ]
         #if !os(watchOS)
         settings += [
@@ -312,31 +309,11 @@ final class AppSettings {
             .init("feedOldestFirst", of: self, \.feedOldestFirst),
             .init("feedIncludeWatched", of: self, \.feedIncludeWatched),
             .init("hideYouTubeFromShelves", of: self, \.hideYouTubeFromShelves),
-            .init("resumeBehavior", of: self, \.resumeBehavior),
-            .init("videoSkipBack", of: self, \.videoSkipBack) { Self.skipIntervals.contains($0) },
-            .init("videoSkipForward", of: self, \.videoSkipForward) { Self.skipIntervals.contains($0) },
-            .init("autoplayNext", of: self, \.autoplayNext),
-            .init("segmentSkip", of: self, \.segmentSkip),
-            .init("autoPictureInPicture", of: self, \.autoPictureInPicture),
-            .init("showStatsOnStart", of: self, \.showStatsOnStart),
-            .init("bufferAheadSeconds", of: self, \.bufferAheadSeconds) { (30...900).contains($0) },
-            .init("prebufferSeconds", of: self, \.prebufferSeconds) { (1...15).contains($0) },
-            .init("preferredAudioLanguage", of: self, \.preferredAudioLanguage),
-            .init("subtitlesEnabled", of: self, \.subtitlesEnabled),
-            .init("preferredSubtitleLanguage", of: self, \.preferredSubtitleLanguage),
-            .init("subtitleScale", of: self, \.subtitleScale) { (0.6...2.0).contains($0) },
         ]
         #endif
         #if os(macOS)
-        settings += [
-            // The other devices take the language from the system.
-            .init("language", localKey: "AppleLanguages", of: self, \.language),
-            .init("enginePreference", of: self, \.enginePreference),
-            .init("openPlayerFullScreen", of: self, \.openPlayerFullScreen),
-            .init("hardwareDecoding", of: self, \.hardwareDecoding),
-            .init("allowTranscoding", of: self, \.allowTranscoding),
-            .init("cacheSizeMB", of: self, \.cacheSizeMB) { (128...4096).contains($0) },
-        ]
+        // The other devices take the language from the system.
+        settings.append(.init("language", localKey: "AppleLanguages", of: self, \.language))
         #endif
         return settings
     }

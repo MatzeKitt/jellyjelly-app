@@ -3558,12 +3558,12 @@
         }
       }
     },
-    "Keeps the settings the same on all your devices signed in to iCloud, as far as each device offers them. Streaming quality and this setting stay separate on each device." : {
+    "Keeps the settings the same on all your devices signed in to iCloud, as far as each device offers them. Settings for playback, like speed, subtitles, and streaming quality, stay separate on each device, and so does this setting." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hält die Einstellungen auf allen deinen Geräten gleich, die bei iCloud angemeldet sind, soweit das jeweilige Gerät sie anbietet. Die Streaming-Qualität und diese Einstellung legt jedes Gerät selbst fest."
+            "value" : "Hält die Einstellungen auf allen deinen Geräten gleich, die bei iCloud angemeldet sind, soweit das jeweilige Gerät sie anbietet. Einstellungen für die Wiedergabe, etwa Geschwindigkeit, Untertitel und Streaming-Qualität, legt jedes Gerät selbst fest, ebenso diese Einstellung."
           }
         }
       }
@@ -6472,16 +6472,6 @@
         }
       }
     },
-    "Streaming quality and this setting stay separate on each device." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die Streaming-Qualität und diese Einstellung legt jedes Gerät selbst fest."
-          }
-        }
-      }
-    },
     "Studio" : {
       "localizations" : {
         "de" : {
@@ -6558,6 +6548,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Einstellungen über iCloud synchronisieren"
+          }
+        }
+      }
+    },
+    "Syncs the color scheme. Settings for playback stay separate on each device." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synchronisiert das Farbschema. Einstellungen für die Wiedergabe legt jedes Gerät selbst fest."
           }
         }
       }

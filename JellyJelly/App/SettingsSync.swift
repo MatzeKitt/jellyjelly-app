@@ -3,14 +3,11 @@ import Foundation
 /// Keeps the settings the same on every device signed in to the same iCloud account, through iCloud's key-value store.
 ///
 /// Each setting is stored under its own key, so iCloud settles changes setting by setting, the latest winning. A device
-/// syncs only the settings it has: one it doesn't offer, like the Mac's player engine on an iPhone, stays in iCloud for
+/// syncs only the settings it has: one it doesn't offer, like the Mac's language on an iPhone, stays in iCloud for
 /// the devices that do. Whether to sync is up to each device, so that choice isn't synced itself.
 @MainActor
 final class SettingsSync {
     static let shared = SettingsSync()
-
-    /// Posted after settings changed on another device were applied to this one.
-    static let didApplyChangesNotification = Notification.Name("SettingsSyncDidApplyChanges")
 
     /// A synced setting: how to read its value, and how to apply one from iCloud.
     struct Setting {
@@ -19,9 +16,8 @@ final class SettingsSync {
         /// The key in `UserDefaults` that only exists once the setting was changed on this device.
         let localKey: String
         let value: @MainActor () -> Any
-        /// Applies a value from iCloud, unless it's of the wrong type or not offered here, and returns whether the
-        /// setting changed.
-        let apply: @MainActor (Any) -> Bool
+        /// Applies a value from iCloud, unless it's of the wrong type or not offered here.
+        let apply: @MainActor (Any) -> Void
     }
 
     private static let enabledKey = "syncsSettingsWithICloud"
@@ -78,18 +74,14 @@ final class SettingsSync {
     private func merge(_ settings: [Setting]) {
         observe()
         let customized = UserDefaults.standard.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "") ?? [:]
-        var changed = false
         isApplying = true
+        defer { isApplying = false }
         for setting in settings {
             if let value = store.object(forKey: setting.key) {
-                changed = setting.apply(value) || changed
+                setting.apply(value)
             } else if customized[setting.localKey] != nil {
                 store.set(setting.value(), forKey: setting.key)
             }
-        }
-        isApplying = false
-        if changed {
-            NotificationCenter.default.post(name: Self.didApplyChangesNotification, object: self)
         }
     }
 
@@ -128,10 +120,9 @@ extension SettingsSync.Setting {
             root[keyPath: keyPath]
         } apply: { stored in
             guard let value = stored as? Value, isValid(value), root[keyPath: keyPath] != value else {
-                return false
+                return
             }
             root[keyPath: keyPath] = value
-            return true
         }
     }
 
@@ -146,10 +137,9 @@ extension SettingsSync.Setting {
             root[keyPath: keyPath].rawValue
         } apply: { stored in
             guard let raw = stored as? String, let value = Value(rawValue: raw), root[keyPath: keyPath] != value else {
-                return false
+                return
             }
             root[keyPath: keyPath] = value
-            return true
         }
     }
 }
