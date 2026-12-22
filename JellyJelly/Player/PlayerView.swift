@@ -24,7 +24,8 @@ struct PlayerView: View {
     /// How far the mini player has been dragged.
     @State private var miniOffset: CGSize = .zero
     #elseif os(tvOS)
-    @State private var chromeFocus: TVPlayerChrome.Control = .playPause
+    /// Whether the controls' timeline has the focus, where the left and right of the remote move through the video.
+    @State private var isTimelineFocused = false
     #endif
 
     var body: some View {
@@ -83,15 +84,17 @@ struct PlayerView: View {
             model.userActivity()
         }
         .background {
-            // Menu first hides the controls, then closes the player.
+            // Menu first cancels looking for another place in the video, then hides the controls, then closes the player.
             MenuPressHandler {
-                if model.controlsVisible, !model.isPaused, model.phase == .playing {
+                if model.scrub != nil {
+                    model.cancelScrub()
+                } else if model.controlsVisible, !model.isPaused, model.phase == .playing {
                     model.hideControls()
                 } else {
                     model.close()
                 }
             }
-            ArrowPressRecorder()
+            TVRemoteInput(takesEdgeClicks: takesEdgeClicks, takesArrows: takesArrows, onEvent: handle)
         }
         #else
         .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { safeArea = $0 }
@@ -136,7 +139,7 @@ struct PlayerView: View {
             #elseif os(tvOS)
             // Takes the remote while the controls are hidden.
             if !model.controlsVisible {
-                TVRemoteLayer(model: model, chromeFocus: $chromeFocus, focusOverlay: focusOverlay)
+                TVRemoteLayer(model: model, focusOverlay: focusOverlay)
                     .focused($overlayFocus, equals: .remote)
             }
             #endif
@@ -176,7 +179,7 @@ struct PlayerView: View {
             #elseif os(tvOS)
             // Hidden controls leave the hierarchy, so the focus can't stay on one of them.
             if model.controlsVisible {
-                TVPlayerChrome(model: model, initialFocus: chromeFocus, overlayFocused: isOverlayFocused)
+                TVPlayerChrome(model: model, isTimelineFocused: $isTimelineFocused, overlayFocused: isOverlayFocused)
                     .transition(.opacity)
             }
             #else
@@ -223,7 +226,7 @@ struct PlayerView: View {
             }
             #if os(tvOS)
             .onMoveCommand { direction in
-                // Down leaves the overlays for the controls, at play and pause. With the controls showing, the focus
+                // Down leaves the overlays for the controls, at the timeline. With the controls showing, the focus
                 // moves on to the timeline by itself. From the skip button, down first reaches Up Next below it.
                 guard direction == .down, isOverlayFocused, !model.controlsVisible,
                       overlayFocus != .skip || model.upNext == nil
@@ -233,7 +236,6 @@ struct PlayerView: View {
                 DispatchQueue.main.async {
                     // Let go of the overlay first, so the controls take the focus as they show.
                     overlayFocus = nil
-                    chromeFocus = .playPause
                     model.userActivity()
                 }
             }
@@ -263,6 +265,56 @@ struct PlayerView: View {
         }
         return nil
     }
+
+    #if os(tvOS)
+    /// Whether the remote's presses belong to the player, rather than to Up Next, the skip button, an open menu or an error.
+    /// Those take every click, so swiping to Up Next's Cancel and clicking right there cancels.
+    private var takesRemote: Bool {
+        !isOverlayFocused && !model.isInteractingWithControls && !model.phase.isFailed
+    }
+
+    /// Swiping along the timeline often ends on the left or right, where the click then plays from the new place.
+    private var takesEdgeClicks: Bool {
+        takesRemote && (model.scrub == nil || model.scrub?.scan != nil)
+    }
+
+    /// Between the buttons, the click ring and arrow buttons move the focus.
+    private var takesArrows: Bool {
+        takesRemote && (!model.controlsVisible || isTimelineFocused)
+    }
+
+    private func handle(_ event: TVRemoteEvent) {
+        switch event {
+        case let .click(forward):
+            model.remoteClicked(forward: forward)
+        case let .hold(forward):
+            model.remoteHeld(forward: forward)
+        case let .tap(forward):
+            if forward, !model.controlsVisible, let focusOverlay {
+                focusOverlay()
+            } else {
+                model.userActivity()
+            }
+        case .rest:
+            if takesRemote {
+                model.userActivity()
+            }
+        case .activity:
+            // The controls stay while the remote is in use.
+            if model.controlsVisible {
+                model.userActivity()
+            }
+        case let .swipe(distance, speed):
+            if takesRemote, isTimelineFocused {
+                model.scrub(bySwiping: distance, speed: speed)
+            }
+        case let .circle(turns):
+            if takesRemote, isTimelineFocused {
+                model.scrub(byCircling: turns)
+            }
+        }
+    }
+    #endif
 
     /// The player is dark, except that the mini player leaves the app's pages as they are.
     private var colorScheme: ColorScheme? {

@@ -91,6 +91,12 @@ final class PlayerModel {
     var showStats: Bool
     private(set) var controlsVisible = true
     var isInteractingWithControls = false
+    #if os(tvOS)
+    /// Set while the remote looks for another place in the video.
+    var scrub: Scrub?
+    @ObservationIgnored var scanTask: Task<Void, Never>?
+    @ObservationIgnored var replay: Replay?
+    #endif
     private(set) var isFullScreen = false
     /// The video plays in a floating window while the main window is free for browsing.
     private(set) var isPictureInPicture = false
@@ -529,6 +535,9 @@ final class PlayerModel {
         hideControlsTask?.cancel()
         bufferingIndicatorTask?.cancel()
         playPauseFlashTask?.cancel()
+        #if os(tvOS)
+        endScrub()
+        #endif
         pictureInPicture?.dismiss()
         pictureInPicture = nil
         engine?.stop()
@@ -644,6 +653,12 @@ final class PlayerModel {
         } else if subtitleText != nil {
             subtitleText = nil
         }
+        #if os(tvOS)
+        // Until a seek is done, the engine still reports where the video was.
+        if let replay, !isBuffering, position >= replay.end {
+            endReplay()
+        }
+        #endif
         updateSegment()
         updateUpNext()
     }
@@ -732,6 +747,15 @@ final class PlayerModel {
             return
         }
         note(isPaused ? "Play pressed" : "Pause pressed")
+        #if os(tvOS)
+        if scrub != nil {
+            seek(to: playhead)
+            engine.play()
+            flashPlayPause(paused: false)
+            userActivity()
+            return
+        }
+        #endif
         if isPaused {
             engine.play()
         } else {
@@ -772,6 +796,14 @@ final class PlayerModel {
     }
 
     func seek(to seconds: Double) {
+        #if os(tvOS)
+        if let scrub {
+            endScrub()
+            if scrub.wasPlaying {
+                engine?.play()
+            }
+        }
+        #endif
         let target = min(max(0, seconds), max(0, duration - 0.5))
         note("Seek from \(Self.logTime(position)) to \(Self.logTime(target))")
         position = target
@@ -782,7 +814,11 @@ final class PlayerModel {
     }
 
     func skip(by seconds: Double) {
+        #if os(tvOS)
+        seek(to: playhead + seconds)
+        #else
         seek(to: position + seconds)
+        #endif
         userActivity()
     }
 
@@ -836,6 +872,9 @@ final class PlayerModel {
             return
         }
         note("Subtitle track \(id ?? "off") selected")
+        #if os(tvOS)
+        replay = nil
+        #endif
         if engine.rendersSubtitles {
             engine.selectSubtitleTrack(id)
         } else {
@@ -1035,6 +1074,10 @@ final class PlayerModel {
         item = next
         self.queue = queue
         startAt = next.hasResumePosition ? next.resumePosition : 0
+        #if os(tvOS)
+        endScrub()
+        replay = nil
+        #endif
         mediaSource = nil
         playSessionId = nil
         transcodingURL = nil
@@ -1109,15 +1152,23 @@ final class PlayerModel {
         guard let engine, !engine.rendersSubtitles, app.settings.subtitlesEnabled else {
             return
         }
-        let streams = appSubtitleStreams
-        let language = app.settings.preferredSubtitleLanguage
-        let match = streams.first { !language.isEmpty && ($0.language ?? "").hasPrefix(language) }
-            ?? streams.first { $0.isDefault == true || $0.isForced == true }
-            ?? streams.first
-        if let index = match?.index {
+        if let index = defaultAppSubtitle?.index {
             selectAppSubtitle(index)
         }
     }
+
+    private var defaultAppSubtitle: MediaStream? {
+        let streams = appSubtitleStreams
+        let language = app.settings.preferredSubtitleLanguage
+        return streams.first { !language.isEmpty && ($0.language ?? "").hasPrefix(language) }
+            ?? streams.first { $0.isDefault == true || $0.isForced == true }
+            ?? streams.first
+    }
+
+    #if os(tvOS)
+    /// The subtitles to show when none are selected.
+    var defaultSubtitleId: String? { defaultAppSubtitle?.index.map(String.init) }
+    #endif
 
     private func selectAppSubtitle(_ index: Int?) {
         appSubtitleIndex = index
@@ -1327,7 +1378,7 @@ final class PlayerModel {
 
     // MARK: - Playback log
 
-    private func note(_ message: String, level: PlaybackLog.Level = .info) {
+    func note(_ message: String, level: PlaybackLog.Level = .info) {
         PlaybackLog.shared.log("Player", message, level: level)
     }
 
@@ -1749,7 +1800,15 @@ final class PlayerModel {
             return .success
         }
         commands.playCommand.addTarget { [weak self] _ in
-            Task { @MainActor in self?.engine?.play() }
+            Task { @MainActor in
+                #if os(tvOS)
+                if self?.scrub != nil {
+                    self?.togglePause()
+                    return
+                }
+                #endif
+                self?.engine?.play()
+            }
             return .success
         }
         commands.pauseCommand.addTarget { [weak self] _ in

@@ -12,7 +12,7 @@ import SwiftUI
 /// command string. In the iOS Simulator, write the commands, one per line, to `tmp/debug-command.txt` in the
 /// app's data container and post the Darwin notification of the same name:
 /// `xcrun simctl spawn booted notifyutil -p media.kitt.JellyJelly.debug`. Commands are e.g. `snapshot /tmp/shot.png`, `section subscriptions`, `open <itemId>`,
-/// `play <itemId>`, `player pause|resume|stats|next|close|pip|back|forward|seek <seconds>`, `download <itemId>`,
+/// `play <itemId>`, `player pause|resume|stats|next|close|pip|back|forward|seek <seconds>|remote …`, `download <itemId>`,
 /// `remove-download <itemId>`, `music play|shuffle|next|<itemId>…`, `book open|play|start-over|chapter|skip|seek|rate|sleep|finished…`,
 /// `audiobooks <libraryId> /tmp/books.json`, `items <parentId> <type> /tmp/items.txt`, `state /tmp/state.json`.
 @MainActor
@@ -143,6 +143,9 @@ enum DebugHooks {
             case "subtitle": player.selectSubtitle(sub.count > 1 ? sub[1] : nil)
             case "show": player.userActivity()
             case "pip": player.togglePictureInPicture()
+            #if os(tvOS)
+            case "remote": remote(Array(sub.dropFirst()))
+            #endif
             default: break
             }
         case "music":
@@ -198,6 +201,23 @@ enum DebugHooks {
             break
         }
     }
+
+    #if os(tvOS)
+    /// `player remote plain|ring <x> <y>` puts a finger on the touch surface of a remote with or without a click ring or
+    /// moves it there, from -1 to 1, `player remote lift` lifts it, and `player remote down|up` clicks the surface.
+    private static func remote(_ arguments: [String]) {
+        let surface = TVRemoteSurface.shared
+        switch arguments.first {
+        case "plain", "ring":
+            if arguments.count == 3, let x = Double(arguments[1]), let y = Double(arguments[2]) {
+                surface.fingerMoved(to: SIMD2(x, y), kind: arguments[0] == "ring" ? .ring : .plain)
+            }
+        case "lift": surface.fingerMoved(to: .zero, kind: .plain)
+        case "down", "up": surface.surfacePressed(arguments[0] == "down")
+        default: break
+        }
+    }
+    #endif
 
     /// `music play|shuffle|queue|next-up <itemId>`, `music toggle|next|previous|stop|shuffle-mode|repeat`,
     /// `music seek <seconds>`, `music volume <0–100>`, `music nowplaying|lyrics|queue-panel|close`.
@@ -380,6 +400,7 @@ enum DebugHooks {
                 "position": player.position,
                 "duration": player.duration,
                 "paused": player.isPaused,
+                "controls": player.controlsVisible,
                 "pictureInPicture": player.isPictureInPicture,
                 "pictureInPictureSupported": player.canUsePictureInPicture,
                 "buffering": player.isBuffering,
@@ -396,6 +417,13 @@ enum DebugHooks {
                 },
             ]
         }
+        #if os(tvOS)
+        if let player = app.player {
+            state["scrub"] = player.scrub.map { scrub in
+                ["position": scrub.position, "forward": scrub.scan?.forward as Any, "speed": scrub.scan?.speed as Any]
+            } as Any
+        }
+        #endif
         let music = app.music
         if let current = music.current {
             let lyrics: Any
