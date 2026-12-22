@@ -1,20 +1,16 @@
 #if os(tvOS)
 import SwiftUI
 
-/// Takes the Siri Remote while the player's controls are hidden. Clicking skips the segment or plays what's next
-/// while one is offered, and otherwise plays or pauses; clicking the left or right of the touch surface skips back
-/// and forward, and swiping shows the controls. While an overlay like Up Next shows, swiping up or right moves
-/// the focus to it instead, and down from it shows the controls.
+/// Takes the remote while the player's controls are hidden. Clicking skips the segment or plays what's next while one is
+/// offered, and otherwise plays or pauses, and swiping shows the controls. While an overlay like Up Next shows, swiping
+/// up or right moves the focus to it instead, and down from it shows the controls. ``TVRemoteInput`` handles the rest.
 struct TVRemoteLayer: View {
     var model: PlayerModel
-    /// What the controls focus once they show: the timeline after skipping, so the next press skips again.
-    @Binding var chromeFocus: TVPlayerChrome.Control
     /// Moves the focus to the overlay showing, if there is one.
     var focusOverlay: (() -> Void)?
 
     var body: some View {
         Button {
-            chromeFocus = .playPause
             if model.activeSegment != nil {
                 model.skipActiveSegment()
             } else if model.upNext != nil {
@@ -28,19 +24,10 @@ struct TVRemoteLayer: View {
         }
         .buttonStyle(TVBareButtonStyle())
         .ignoresSafeArea()
-        // Swipes don't skip, or there would be no way to reach Up Next's Cancel.
         .onMoveCommand { direction in
-            switch direction {
-            case .left where ArrowPressRecorder.isClick(direction):
-                chromeFocus = .seekBar
-                model.skipBack()
-            case .right where ArrowPressRecorder.isClick(direction):
-                chromeFocus = .seekBar
-                model.skipForward()
-            case .up where focusOverlay != nil, .right where focusOverlay != nil:
-                focusOverlay?()
-            default:
-                chromeFocus = .playPause
+            if let focusOverlay, direction == .up || direction == .right {
+                focusOverlay()
+            } else {
                 model.userActivity()
             }
         }
@@ -48,7 +35,10 @@ struct TVRemoteLayer: View {
 }
 
 /// The player controls for the TV: the title at the top, the timeline and the buttons at the bottom.
-/// The timeline skips back and forward with clicks on the left and right of the touch surface while it has focus.
+///
+/// The timeline has the focus first. There, like in Apple's player, clicking plays and pauses, the left and right of the
+/// remote skip, rewind and fast-forward, and swiping while paused moves along it. Down from it are the buttons, where the
+/// click ring moves the focus.
 struct TVPlayerChrome: View {
     enum Control: Hashable {
         case seekBar
@@ -65,7 +55,7 @@ struct TVPlayerChrome: View {
     }
 
     var model: PlayerModel
-    var initialFocus: Control
+    @Binding var isTimelineFocused: Bool
     /// Whether an overlay like Up Next has the focus, which it keeps when the controls show.
     var overlayFocused = false
 
@@ -82,16 +72,18 @@ struct TVPlayerChrome: View {
         }
         .onAppear {
             if !overlayFocused {
-                focus = initialFocus
+                focus = .seekBar
             }
         }
         .onChange(of: focus) {
+            isTimelineFocused = focus == .seekBar
             updateInteraction()
         }
         .onChange(of: overlayFocused) {
             updateInteraction()
         }
         .onDisappear {
+            isTimelineFocused = false
             model.isInteractingWithControls = false
         }
     }
@@ -133,21 +125,21 @@ struct TVPlayerChrome: View {
 
     private var controls: some View {
         VStack(alignment: .leading, spacing: 12) {
-            TVSeekBar(model: model, isFocused: focus == .seekBar)
-                .focusable()
-                .focused($focus, equals: .seekBar)
-                .onMoveCommand { direction in
-                    switch direction {
-                    case .left where ArrowPressRecorder.isClick(direction): model.skipBack()
-                    case .right where ArrowPressRecorder.isClick(direction): model.skipForward()
-                    case .down:
-                        // Lands on play and pause, rather than on the button closest to the timeline's middle.
-                        DispatchQueue.main.async {
-                            focus = .playPause
-                        }
-                    default: break
+            Button {
+                model.togglePause()
+            } label: {
+                TVSeekBar(model: model, isFocused: focus == .seekBar)
+            }
+            .buttonStyle(TVBareButtonStyle())
+            .focused($focus, equals: .seekBar)
+            .onMoveCommand { direction in
+                if direction == .down {
+                    // Lands on play and pause, rather than on the button closest to the timeline's middle.
+                    DispatchQueue.main.async {
+                        focus = .playPause
                     }
                 }
+            }
 
             HStack(spacing: 12) {
                 button(.playPause, systemImage: model.isPaused ? "play.fill" : "pause.fill", label: model.isPaused ? "Play" : "Pause") {
@@ -254,7 +246,7 @@ private struct TVSeekBar: View {
             GeometryReader { proxy in
                 let width = proxy.size.width
                 let duration = max(model.duration, 0.001)
-                let progress = min(1, max(0, model.position / duration))
+                let progress = min(1, max(0, model.playhead / duration))
                 let buffered = min(1, max(0, (model.position + model.bufferedAhead) / duration))
                 ZStack(alignment: .leading) {
                     Capsule().fill(.white.opacity(0.2))
@@ -268,6 +260,13 @@ private struct TVSeekBar: View {
                             .frame(width: 2)
                             .offset(x: width * chapter.start / duration - 1)
                     }
+                    if model.scrub != nil {
+                        // Where canceling goes back to.
+                        Capsule()
+                            .fill(.white)
+                            .frame(width: 3, height: 12)
+                            .offset(x: width * min(1, max(0, model.position / duration)) - 1.5)
+                    }
                     Circle()
                         .fill(.white)
                         .frame(width: isFocused ? 12 : 0, height: isFocused ? 12 : 0)
@@ -278,33 +277,60 @@ private struct TVSeekBar: View {
                 .frame(maxHeight: .infinity)
                 .overlay(alignment: .bottomLeading) {
                     if isFocused {
-                        SeekPreview(time: model.position, chapter: model.chapters.last { $0.start <= model.position }?.name, image: preview)
-                            .fixedSize()
-                            .frame(width: 240)
-                            .offset(x: min(max(0, width * progress - 120), max(0, width - 240)), y: -18)
-                            .transition(.opacity)
+                        VStack(spacing: 6) {
+                            if let scan = model.scrub?.scan {
+                                ScanBadge(scan: scan)
+                            }
+                            SeekPreview(time: model.playhead, chapter: model.chapters.last { $0.start <= model.playhead }?.name, image: preview)
+                        }
+                        .fixedSize()
+                        .frame(width: 240)
+                        .offset(x: min(max(0, width * progress - 120), max(0, width - 240)), y: -18)
+                        .transition(.opacity)
                     }
                 }
             }
             .frame(height: 14)
 
             HStack {
-                Text(Format.time(model.position))
+                Text(Format.time(model.playhead))
                 Spacer()
-                Text("-" + Format.time(model.remaining))
+                Text("-" + Format.time(max(0, model.duration - model.playhead)))
             }
             .font(.system(size: 11, weight: .semibold).monospacedDigit())
             .foregroundStyle(.white.opacity(0.8))
         }
         .animation(.easeOut(duration: 0.15), value: isFocused)
-        .task(id: isFocused ? Int(model.position / 2) : -1) {
+        .task(id: isFocused ? Int(model.playhead / 2) : -1) {
             if isFocused {
-                preview = await model.trickplayThumbnail(at: model.position)
+                let image = await model.trickplayThumbnail(at: model.playhead)
+                if !Task.isCancelled || image != nil {
+                    preview = image
+                }
             }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Timeline")
-        .accessibilityValue("\(Format.time(model.position)) of \(Format.time(model.duration))")
+        .accessibilityValue("\(Format.time(model.playhead)) of \(Format.time(model.duration))")
+    }
+}
+
+/// Which way and how fast the video rewinds or fast-forwards.
+private struct ScanBadge: View {
+    var scan: PlayerModel.Scan
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: scan.forward ? "forward.fill" : "backward.fill")
+            if scan.speed > 1 {
+                Text(verbatim: "\(scan.speed)×")
+                    .monospacedDigit()
+            }
+        }
+        .font(.system(size: 13, weight: .bold))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(.black.opacity(0.75), in: Capsule())
     }
 }
 
@@ -351,89 +377,6 @@ final class MenuPressView: UIView {
 
     @objc private func pressed() {
         action?()
-    }
-}
-
-/// Tells clicks on the left and right of the remote's touch surface, which skip, from swipes, which move the focus:
-/// `onMoveCommand` reports both alike.
-///
-/// A recognizer on the window notes each press on the left or right as it goes down, before the move it causes,
-/// and never recognizes, so the press goes on as usual.
-struct ArrowPressRecorder: UIViewRepresentable {
-    func makeUIView(context: Context) -> ArrowPressView {
-        ArrowPressView()
-    }
-
-    func updateUIView(_ view: ArrowPressView, context: Context) {}
-
-    static func dismantleUIView(_ view: ArrowPressView, coordinator: ()) {
-        view.detach()
-    }
-
-    /// Whether the move comes from a click to the left or the right, rather than a swipe. Answers once per click.
-    @MainActor static func isClick(_ direction: MoveCommandDirection) -> Bool {
-        let type: UIPress.PressType
-        switch direction {
-        case .left: type = .leftArrow
-        case .right: type = .rightArrow
-        default: return false
-        }
-        guard let press = ArrowPressRecognizer.lastPress, press.type == type,
-              // The move comes as the press goes down or up, so a press let go of a while ago is another one's.
-              press.releasedAt.map({ ProcessInfo.processInfo.systemUptime - $0 < 0.3 }) ?? true
-        else {
-            return false
-        }
-        ArrowPressRecognizer.lastPress = nil
-        return true
-    }
-}
-
-final class ArrowPressView: UIView {
-    private let recognizer = ArrowPressRecognizer()
-
-    override func didMoveToWindow() {
-        super.didMoveToWindow()
-        detach()
-        window?.addGestureRecognizer(recognizer)
-    }
-
-    func detach() {
-        recognizer.view?.removeGestureRecognizer(recognizer)
-    }
-}
-
-final class ArrowPressRecognizer: UIGestureRecognizer {
-    /// The last press on the left or right, and when it was let go of, if it was.
-    static var lastPress: (type: UIPress.PressType, releasedAt: TimeInterval?)?
-
-    init() {
-        super.init(target: nil, action: nil)
-        allowedPressTypes = [UIPress.PressType.leftArrow, .rightArrow].map { NSNumber(value: $0.rawValue) }
-        allowedTouchTypes = []
-        cancelsTouchesInView = false
-        delaysTouchesEnded = false
-    }
-
-    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent) {
-        if let press = presses.first {
-            Self.lastPress = (press.type, nil)
-        }
-    }
-
-    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent) {
-        release(presses)
-    }
-
-    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent) {
-        release(presses)
-    }
-
-    private func release(_ presses: Set<UIPress>) {
-        if let press = presses.first, Self.lastPress?.type == press.type, Self.lastPress?.releasedAt == nil {
-            Self.lastPress?.releasedAt = press.timestamp
-        }
-        state = .failed
     }
 }
 
