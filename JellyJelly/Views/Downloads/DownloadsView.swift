@@ -153,8 +153,9 @@ private struct DownloadRow: View {
 
     private var item: BaseItem { record.item }
 
-    /// Songs and audiobooks show their square cover, smaller than the stills of videos.
-    private var artworkSize: CGSize { item.isAudioFile ? CGSize(width: 64, height: 64) : CGSize(width: 192, height: 108) }
+    /// Covers and the stills of videos share one square, a still showing its middle, so every row lines up
+    /// and the title and details keep their room.
+    private var artworkSide: CGFloat { Metrics.compact(80, phone: 64) }
 
     private var artworkURL: URL? {
         if item.isAudioFile {
@@ -176,17 +177,17 @@ private struct DownloadRow: View {
                     if hovering, status == .completed {
                         Color.black.opacity(0.35)
                         Image(systemName: "play.fill")
-                            .font(.system(size: item.isAudioFile ? 18 : 24))
+                            .font(.system(size: 18))
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                     if item.isPlayed, !item.isAudio {
                         WatchedBadge()
-                            .padding(6)
+                            .padding(4)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     }
                 }
-                .frame(width: artworkSize.width, height: artworkSize.height)
-                .clipShape(RoundedRectangle(cornerRadius: item.isAudioFile ? 6 : 10, style: .continuous))
+                .frame(width: artworkSide, height: artworkSide)
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             }
             .buttonStyle(.appPlain)
             .disabled(status != .completed)
