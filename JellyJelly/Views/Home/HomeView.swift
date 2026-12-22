@@ -320,7 +320,10 @@ struct FeedSection: View {
             ))
 
             if feed.items.isEmpty {
-                if feed.hasLoaded {
+                if feed.hasLoaded, feed.searchTerm != nil {
+                    EmptyStateView(systemImage: "line.3.horizontal.decrease", title: String(localized: "Nothing to show"), message: String(localized: "Try a different filter."))
+                        .frame(height: 260)
+                } else if feed.hasLoaded {
                     EmptyStateView(systemImage: "checkmark.seal", title: String(localized: "You're all caught up"),
                                    message: feed.channelFilter == nil
                                        ? String(localized: "There are no unwatched videos in your channels.")

@@ -10,6 +10,8 @@ struct ChannelView: View {
     @State private var total = 0
     @State private var unwatchedOnly = false
     @State private var oldestFirst = false
+    @State private var filterText = ""
+    @State private var showsFilter = false
     @State private var loading = false
     /// The query the videos were loaded with.
     @State private var loadedQueryKey: String?
@@ -25,9 +27,14 @@ struct ChannelView: View {
                 header
                 controls
                 if videos.isEmpty && !loading {
-                    EmptyStateView(systemImage: "play.slash", title: unwatchedOnly ? String(localized: "All caught up") : String(localized: "No videos"),
-                                   message: unwatchedOnly ? String(localized: "You've watched everything from this channel.") : nil)
-                        .frame(height: 260)
+                    if searchTerm != nil {
+                        EmptyStateView(systemImage: "line.3.horizontal.decrease", title: String(localized: "Nothing to show"), message: String(localized: "Try a different filter."))
+                            .frame(height: 260)
+                    } else {
+                        EmptyStateView(systemImage: "play.slash", title: unwatchedOnly ? String(localized: "All caught up") : String(localized: "No videos"),
+                                       message: unwatchedOnly ? String(localized: "You've watched everything from this channel.") : nil)
+                            .frame(height: 260)
+                    }
                 } else {
                     VideoGrid(items: videos, showChannel: false) { video in
                         let index = videos.firstIndex { $0.id == video.id } ?? 0
@@ -44,6 +51,7 @@ struct ChannelView: View {
         }
         .scrollIndicators(.never)
         .ignoresSafeArea(edges: .top)
+        .filterBar(text: $filterText, isPresented: $showsFilter)
         .pullToRefresh {
             await load(reset: true)
         }
@@ -143,6 +151,10 @@ struct ChannelView: View {
                 itemButtons
                 Spacer()
                 filters
+                // The iPad has a button among the channel's buttons instead.
+                if !Metrics.filtersWithButton {
+                    FilterField(text: $filterText)
+                }
             }
         }
     }
@@ -173,6 +185,10 @@ struct ChannelView: View {
         .buttonStyle(CircleIconButtonStyle(size: 42, active: channel.isFavorite))
 
         ContainerDownloadButton(container: channel, title: String(localized: "Download"))
+
+        if Metrics.filtersWithButton {
+            FilterButton(isPresented: $showsFilter, isActive: !filterText.isEmpty)
+        }
     }
 
     @ViewBuilder
@@ -194,7 +210,13 @@ struct ChannelView: View {
 
     /// What the videos are fetched by. Unchanged on a refresh, which then keeps the page as long as it was.
     private var queryKey: String {
-        "\(unwatchedOnly)|\(oldestFirst)"
+        "\(unwatchedOnly)|\(oldestFirst)|\(searchTerm ?? "")"
+    }
+
+    /// What the server searches the videos' titles for, from two characters on, like in the library.
+    private var searchTerm: String? {
+        let term = filterText.trimmingCharacters(in: .whitespaces)
+        return term.count >= 2 ? term : nil
     }
 
     private static let pageSize = 60
@@ -212,6 +234,7 @@ struct ChannelView: View {
         query.sortBy = app.settings.feedOrder.sortBy
         query.sortOrder = Array(repeating: oldestFirst ? "Ascending" : "Descending", count: query.sortBy.count)
         query.isPlayed = unwatchedOnly ? false : nil
+        query.searchTerm = searchTerm
         query.startIndex = reset ? 0 : videos.count
         // A refresh fetches as many videos as were loaded, so the page keeps its length and scroll position.
         query.limit = reset && key == loadedQueryKey ? max(videos.count, Self.pageSize) : Self.pageSize

@@ -66,6 +66,7 @@ struct MusicBrowseView: View {
     @State private var descending = false
     @State private var favoritesOnly = false
     @State private var filterText = ""
+    @State private var showsFilter = false
     @State private var letters: [String] = []
     /// The query the items were loaded with.
     @State private var loadedQueryKey: String?
@@ -103,6 +104,8 @@ struct MusicBrowseView: View {
                 }
             }
         }
+        // Outside the letter index, which then keeps clear of the bar.
+        .filterBar(text: $filterText, isPresented: $showsFilter)
         .pullToRefresh {
             await load(reset: true)
         }
@@ -140,7 +143,11 @@ struct MusicBrowseView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 18) {
-            PageTitle(title: section.title, subtitle: subtitle)
+            PageTitle(title: section.title, subtitle: subtitle) {
+                if Metrics.filtersWithButton {
+                    FilterButton(isPresented: $showsFilter, isActive: !filterText.isEmpty)
+                }
+            }
             CompactMusicSections()
             HStack(spacing: 10) {
                 Menu {
@@ -190,17 +197,12 @@ struct MusicBrowseView: View {
                     .buttonStyle(.appPlain)
                 }
 
-                Spacer()
+                // The iPhone and iPad have a button beside the title instead.
+                if !Metrics.filtersWithButton {
+                    Spacer()
 
-                HStack(spacing: 6) {
-                    Image(systemName: "line.3.horizontal.decrease")
-                        .foregroundStyle(palette.tertiaryText)
-                    PlainTextField("Filter", text: $filterText)
-                        .frame(width: 160)
+                    FilterField(text: $filterText)
                 }
-                .padding(.horizontal, 12)
-                .frame(height: Metrics.isTV ? 40 : 32)
-                .filterFieldBackground()
             }
             .padding(.horizontal, Metrics.pagePadding)
         }

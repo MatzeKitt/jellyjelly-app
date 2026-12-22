@@ -8,12 +8,17 @@ struct PlaylistView: View {
     @State private var tracks: [BaseItem] = []
     @State private var loaded = false
     @State private var confirmingDelete = false
+    @State private var filterText = ""
+    @State private var showsFilter = false
 
     init(playlist: BaseItem) {
         _playlist = State(initialValue: playlist)
     }
 
     var body: some View {
+        let term = FilterTerm(filterText)
+        // Each song keeps its position in the playlist, which it shows and plays from.
+        let shown = Array(tracks.enumerated()).filter { term.matches($0.element) }
         // A list rather than a stack, for reordering songs by dragging them.
         List {
             header
@@ -33,9 +38,22 @@ struct PlaylistView: View {
                     .frame(height: 280)
                     .hiddenListRowSeparator()
                     .listRowBackground(Color.clear)
+            } else {
+                if !Metrics.filtersWithButton {
+                    FilterRow(text: $filterText)
+                        .listRowInsets(EdgeInsets(top: 0, leading: Metrics.pagePadding, bottom: 12, trailing: Metrics.pagePadding))
+                        .hiddenListRowSeparator()
+                        .listRowBackground(Color.clear)
+                }
+                if shown.isEmpty {
+                    EmptyStateView(systemImage: "line.3.horizontal.decrease", title: String(localized: "Nothing to show"), message: String(localized: "Try a different filter."))
+                        .frame(height: 240)
+                        .hiddenListRowSeparator()
+                        .listRowBackground(Color.clear)
+                }
             }
 
-            ForEach(Array(tracks.enumerated()), id: \.element.entryKey) { index, track in
+            ForEach(shown, id: \.element.entryKey) { index, track in
                 // The iPhone keeps each row to the song itself, leaving out its position and album.
                 TrackRow(item: track, number: Metrics.isPhone ? nil : index + 1, showsArtwork: true, showsAlbum: !Metrics.isPhone, onPlay: {
                     app.music.play(tracks, startingAt: index, from: playlist)
@@ -50,7 +68,8 @@ struct PlaylistView: View {
                 .hiddenListRowSeparator()
                 .listRowBackground(Color.clear)
             }
-            .onMove(perform: move)
+            // Positions among the songs shown aren't positions in the playlist.
+            .onMove(perform: term.isEmpty ? move : nil)
 
             Color.clear
                 .frame(height: 40)
@@ -61,6 +80,7 @@ struct PlaylistView: View {
         .hiddenScrollContentBackground()
         .scrollIndicators(.never)
         .ignoresSafeArea(edges: .top)
+        .filterBar(text: $filterText, isPresented: $showsFilter)
         .pullToRefresh {
             await load()
         }
@@ -110,6 +130,10 @@ struct PlaylistView: View {
             .help(playlist.isFavorite ? "Remove from Favorites" : "Add to Favorites")
 
             MusicDownloadButton(container: playlist, songs: tracks)
+
+            if Metrics.filtersWithButton {
+                FilterButton(isPresented: $showsFilter, isActive: !filterText.isEmpty)
+            }
 
             Menu {
                 Button {

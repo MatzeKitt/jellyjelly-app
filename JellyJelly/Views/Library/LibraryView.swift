@@ -58,6 +58,7 @@ struct LibraryView: View {
     @State private var genres: [String] = []
     @State private var selectedGenres: Set<String> = []
     @State private var filterText = ""
+    @State private var showsFilter = false
     /// The query the items were loaded with.
     @State private var loadedQueryKey: String?
     @State private var letters: [String] = []
@@ -140,6 +141,8 @@ struct LibraryView: View {
                 }
             }
         }
+        // Outside the letter index, which then keeps clear of the bar.
+        .filterBar(text: $filterText, isPresented: $showsFilter)
         .onAppear {
             if isYouTube, !loaded {
                 sort = .latestUpload
@@ -177,27 +180,31 @@ struct LibraryView: View {
         VStack(alignment: .leading, spacing: 18) {
             PageTitle(title: library.displayName, subtitle: total > 0
                 ? (isYouTube ? String(localized: "\(total) channels") : String(localized: "\(total) items"))
-                : nil)
+                : nil) {
+                if Metrics.filtersWithButton {
+                    FilterButton(isPresented: $showsFilter, isActive: !filterText.isEmpty)
+                }
+            }
             Group {
                 if Metrics.isPhone {
-                    // The chips scroll sideways on a line of their own, with the filter field on the next one.
-                    VStack(alignment: .leading, spacing: 12) {
-                        ScrollView(.horizontal) {
-                            HStack(spacing: 10) {
-                                chips
-                            }
-                            .padding(.horizontal, Metrics.pagePadding)
+                    // The chips scroll sideways; the filter has a button beside the title.
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 10) {
+                            chips
                         }
-                        .scrollIndicators(.never)
-                        .scrollClipDisabled()
-                        .padding(.horizontal, -Metrics.pagePadding)
-                        filterField(width: nil)
+                        .padding(.horizontal, Metrics.pagePadding)
                     }
+                    .scrollIndicators(.never)
+                    .scrollClipDisabled()
+                    .padding(.horizontal, -Metrics.pagePadding)
                 } else {
                     HStack(spacing: 10) {
                         chips
-                        Spacer()
-                        filterField(width: 160)
+                        // The iPad has a button beside the title instead.
+                        if !Metrics.filtersWithButton {
+                            Spacer()
+                            FilterField(text: $filterText)
+                        }
                     }
                 }
             }
@@ -273,20 +280,6 @@ struct LibraryView: View {
             .menuIndicator(.hidden)
             .fixedSize()
         }
-    }
-
-    /// A fixed width beside the chips, or the whole line when it has one of its own.
-    private func filterField(width: CGFloat?) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: "line.3.horizontal.decrease")
-                .foregroundStyle(palette.tertiaryText)
-            PlainTextField("Filter", text: $filterText)
-                .frame(width: width)
-                .frame(maxWidth: width == nil ? .infinity : nil)
-        }
-        .padding(.horizontal, 12)
-        .frame(height: Metrics.isTV ? 40 : 32)
-        .filterFieldBackground()
     }
 
     // MARK: - Grid
