@@ -260,8 +260,8 @@ final class AppSettings {
         hardwareDecoding = defaults.bool(forKey: "hardwareDecoding")
         autoplayNext = defaults.bool(forKey: "autoplayNext")
         segmentSkip = SegmentSkipMode(rawValue: defaults.string(forKey: "segmentSkip") ?? "") ?? .button
-        videoSkipBack = defaults.double(forKey: "videoSkipBack")
-        videoSkipForward = defaults.double(forKey: "videoSkipForward")
+        videoSkipBack = Self.skipInterval(forKey: "videoSkipBack", in: defaults)
+        videoSkipForward = Self.skipInterval(forKey: "videoSkipForward", in: defaults)
         openPlayerFullScreen = defaults.bool(forKey: "openPlayerFullScreen")
         autoPictureInPicture = defaults.bool(forKey: "autoPictureInPicture")
         showStatsOnStart = defaults.bool(forKey: "showStatsOnStart")
@@ -278,9 +278,20 @@ final class AppSettings {
         #endif
         musicVolume = defaults.double(forKey: "musicVolume")
         audiobookRate = defaults.double(forKey: "audiobookRate")
-        audiobookSkipBack = defaults.double(forKey: "audiobookSkipBack")
-        audiobookSkipForward = defaults.double(forKey: "audiobookSkipForward")
+        audiobookSkipBack = Self.skipInterval(forKey: "audiobookSkipBack", in: defaults)
+        audiobookSkipForward = Self.skipInterval(forKey: "audiobookSkipForward", in: defaults)
         sidebarCollapsed = defaults.bool(forKey: "sidebarCollapsed")
+    }
+
+    /// The skip intervals to choose from: only those SF Symbols has a numbered symbol for.
+    static let skipIntervals: [Double] = [5, 10, 15, 30, 45, 60, 90]
+
+    /// A saved skip interval, or the default if it's no longer offered, like 20 seconds.
+    private static func skipInterval(forKey key: String, in defaults: UserDefaults) -> Double {
+        if !skipIntervals.contains(defaults.double(forKey: key)) {
+            defaults.removeObject(forKey: key)
+        }
+        return defaults.double(forKey: key)
     }
 
     /// The SF Symbol for skipping by an interval, with the number in it where one exists.

@@ -8,8 +8,6 @@ struct SettingsView: View {
     @Environment(\.palette) private var palette
     @State private var confirmingRemoveAll = false
 
-    private static let skipIntervals: [Double] = [5, 10, 15, 20, 30, 45, 60, 90]
-
     var body: some View {
         @Bindable var settings = app.settings
         #if os(macOS)
@@ -117,10 +115,10 @@ struct SettingsView: View {
                         SettingsPicker(selection: $settings.resumeBehavior, options: Array(ResumeBehavior.allCases)) { $0.title }
                     }
                     SettingsRow("Skip back") {
-                        SettingsPicker(selection: $settings.videoSkipBack, options: Self.skipIntervals) { String(localized: "\(Int($0)) seconds") }
+                        SettingsPicker(selection: $settings.videoSkipBack, options: AppSettings.skipIntervals) { String(localized: "\(Int($0)) seconds") }
                     }
                     SettingsRow("Skip forward") {
-                        SettingsPicker(selection: $settings.videoSkipForward, options: Self.skipIntervals) { String(localized: "\(Int($0)) seconds") }
+                        SettingsPicker(selection: $settings.videoSkipForward, options: AppSettings.skipIntervals) { String(localized: "\(Int($0)) seconds") }
                     }
                     SettingsRow("Autoplay next video") {
                         Toggle("", isOn: $settings.autoplayNext).labelsHidden().toggleStyle(.appSwitch)
@@ -161,10 +159,10 @@ struct SettingsView: View {
 
                 SettingsGroup(title: "Audiobooks", systemImage: "books.vertical.fill") {
                     SettingsRow("Skip back") {
-                        SettingsPicker(selection: $settings.audiobookSkipBack, options: Self.skipIntervals) { String(localized: "\(Int($0)) seconds") }
+                        SettingsPicker(selection: $settings.audiobookSkipBack, options: AppSettings.skipIntervals) { String(localized: "\(Int($0)) seconds") }
                     }
                     SettingsRow("Skip forward") {
-                        SettingsPicker(selection: $settings.audiobookSkipForward, options: Self.skipIntervals) { String(localized: "\(Int($0)) seconds") }
+                        SettingsPicker(selection: $settings.audiobookSkipForward, options: AppSettings.skipIntervals) { String(localized: "\(Int($0)) seconds") }
                     }
                     SettingsRow("Playback speed", detail: "Applies to every audiobook. Music always plays at its own speed.") {
                         SettingsPicker(selection: Binding(get: { app.music.rate }, set: { app.music.setRate($0) }), options: PlaybackSpeed.options) { PlaybackSpeed.label($0) }
