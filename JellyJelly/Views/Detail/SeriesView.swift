@@ -123,13 +123,7 @@ struct SeriesView: View {
                 }
                 .buttonStyle(CircleIconButtonStyle(size: 42, active: series.isFavorite))
 
-                Button {
-                    app.download(series)
-                } label: {
-                    Image(systemName: "arrow.down.circle")
-                }
-                .buttonStyle(CircleIconButtonStyle(size: 42))
-                .help("Download Series…")
+                ContainerDownloadButton(container: series, title: String(localized: "Download Series"), round: true)
             }
         }
     }

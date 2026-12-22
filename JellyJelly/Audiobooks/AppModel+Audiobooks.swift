@@ -222,19 +222,14 @@ extension AppModel {
         }
     }
 
-    /// Downloads a single file right away; for a book made of several files, asks first.
+    /// Downloads the files of a book that aren't downloaded yet, and retries those that failed.
     func downloadAudiobook(_ book: Audiobook) {
         for part in book.parts {
             if case .failed = downloads.status(of: part.id) {
                 downloads.retry(part.id)
             }
         }
-        let missing = book.parts.filter { downloads.status(of: $0.id) == nil }
-        guard book.isMultiPart else {
-            downloads.enqueue(missing)
-            return
-        }
-        downloadRequest = DownloadRequest(container: book.item, items: missing, isAudiobook: true)
+        downloads.enqueue(book.parts.filter { downloads.status(of: $0.id) == nil })
     }
 
     /// The downloaded, downloading, and failed files of a book.

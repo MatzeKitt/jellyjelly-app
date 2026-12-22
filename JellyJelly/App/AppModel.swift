@@ -90,22 +90,6 @@ struct PlayRequest: Identifiable {
     var queue: [BaseItem]
 }
 
-/// Items of a series, season, or channel waiting for the user to confirm the download.
-struct DownloadRequest: Identifiable {
-    let id = UUID()
-    var container: BaseItem
-    var items: [BaseItem]
-    /// The files of an audiobook, which only make sense all together.
-    var isAudiobook = false
-
-    /// Songs have no watched state, so an album or playlist always downloads in full; so does an audiobook.
-    var unwatched: [BaseItem] { container.isMusic || isAudiobook ? items : items.filter { !$0.isPlayed } }
-
-    static func size(of items: [BaseItem]) -> Int64 {
-        items.reduce(0) { $0 + ($1.primaryMediaSource?.size ?? 0) }
-    }
-}
-
 enum StartMode {
     case automatic
     case resume
@@ -171,7 +155,6 @@ final class AppModel {
     /// Whether the player covers the main window, as opposed to playing in picture in picture or the mini player.
     var showsFullPlayer: Bool { player.map { !$0.isPictureInPicture && !$0.isMiniPlayer } ?? false }
     var resumePrompt: PlayRequest?
-    var downloadRequest: DownloadRequest?
     var lastChange: ItemChange?
     var errorMessage: String?
     /// Bumped whenever content should be reloaded from the server.
@@ -721,8 +704,10 @@ final class AppModel {
         return offlineLibrary.isAvailable(item)
     }
 
-    /// Downloads a video or song right away; for series, seasons, channels, albums, and playlists, asks first.
-    func download(_ item: BaseItem) {
+    /// Downloads a video or song, or everything in a series, season, channel, album, playlist, or audiobook
+    /// that isn't downloaded yet, right away; failed downloads in it are retried. `unwatchedOnly` leaves out
+    /// watched videos.
+    func download(_ item: BaseItem, unwatchedOnly: Bool = false) {
         if item.isAudiobook {
             downloadAudiobook(item)
             return
@@ -732,28 +717,36 @@ final class AppModel {
             return
         }
         Task {
-            await requestDownload(of: item)
+            await downloadContents(of: item, unwatchedOnly: unwatchedOnly)
         }
     }
 
-    private func requestDownload(of container: BaseItem) async {
-        guard let client else {
-            return
-        }
-        if container.isMusic {
-            do {
-                let songs = try await songs(of: container, withSizes: true).filter { downloads.status(of: $0.id) == nil }
-                downloadRequest = DownloadRequest(container: container, items: songs)
-            } catch {
-                errorMessage = error.localizedDescription
+    private func downloadContents(of container: BaseItem, unwatchedOnly: Bool) async {
+        do {
+            var items = try await container.isMusic ? songs(of: container, withSizes: true) : videos(of: container, withSizes: true)
+            if unwatchedOnly, !container.isMusic {
+                items = items.filter { !$0.isPlayed }
             }
-            return
+            for item in items {
+                if case .failed = downloads.status(of: item.id) {
+                    downloads.retry(item.id)
+                }
+            }
+            downloads.enqueue(items.filter { downloads.status(of: $0.id) == nil })
+        } catch {
+            errorMessage = error.localizedDescription
         }
-        let youTube = isYouTube(container)
+    }
+
+    /// Everything a series, season, or channel downloads, in the order it downloads.
+    func videos(of container: BaseItem, withSizes: Bool = false) async throws -> [BaseItem] {
+        guard let client else {
+            throw APIError.notAuthenticated
+        }
         var query = ItemQuery()
         query.parentId = container.id
         query.includeItemTypes = [ItemType.episode, ItemType.movie, ItemType.video]
-        if youTube {
+        if isYouTube(container) {
             // Newest uploads download first.
             query.sortBy = settings.feedOrder.sortBy
             query.sortOrder = Array(repeating: "Descending", count: query.sortBy.count)
@@ -761,14 +754,9 @@ final class AppModel {
             query.sortBy = ["ParentIndexNumber", "IndexNumber", "SortName"]
             query.sortOrder = ["Ascending", "Ascending", "Ascending"]
         }
-        query.fields = JellyfinClient.standardFields + ["MediaSources"]
+        query.fields = withSizes ? JellyfinClient.standardFields + ["MediaSources"] : ["ParentId"]
         query.enableTotalRecordCount = false
-        do {
-            let items = try await client.items(query).items.filter { downloads.status(of: $0.id) == nil }
-            downloadRequest = DownloadRequest(container: container, items: items)
-        } catch {
-            errorMessage = error.localizedDescription
-        }
+        return try await client.items(query).items
     }
 
     func removeDownload(_ item: BaseItem) {

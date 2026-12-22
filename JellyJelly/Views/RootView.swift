@@ -113,49 +113,6 @@ struct RootView: View {
         } message: {
             Text(app.errorMessage ?? "")
         }
-        .confirmationDialog(
-            "Download “\(app.downloadRequest?.container.displayName ?? "")”?",
-            isPresented: Binding(
-                get: { app.downloadRequest != nil },
-                set: { if !$0 { app.downloadRequest = nil } }
-            ),
-            titleVisibility: .visible,
-            presenting: app.downloadRequest
-        ) { request in
-            let unwatched = request.unwatched
-            if !unwatched.isEmpty, unwatched.count < request.items.count {
-                Button("Download \(unwatched.count) Unwatched (\(Format.bytes(Double(DownloadRequest.size(of: unwatched)))))") {
-                    app.downloads.enqueue(unwatched)
-                }
-            }
-            if !request.items.isEmpty {
-                Button("Download All \(request.items.count) (\(Format.bytes(Double(DownloadRequest.size(of: request.items)))))") {
-                    app.downloads.enqueue(request.items)
-                }
-            }
-            Button(request.items.isEmpty ? "OK" : "Cancel", role: .cancel) {}
-        } message: { request in
-            Text(downloadMessage(request))
-        }
-    }
-
-    private func downloadMessage(_ request: DownloadRequest) -> String {
-        if request.items.isEmpty {
-            return String(localized: "Everything in it is already downloaded.")
-        }
-        var message = if request.isAudiobook {
-            String(localized: "\(request.items.count) files of this audiobook aren't downloaded yet.")
-        } else if request.container.isMusic {
-            String(localized: "\(request.items.count) songs aren't downloaded yet.")
-        } else if app.isYouTube(request.container) {
-            String(localized: "\(request.items.count) videos aren't downloaded yet, \(request.unwatched.count) of them unwatched.")
-        } else {
-            String(localized: "\(request.items.count) items aren't downloaded yet, \(request.unwatched.count) of them unwatched.")
-        }
-        if let free = app.downloads.availableBytes {
-            message += " " + String(localized: "\(Format.bytes(Double(free))) of disk space is free.")
-        }
-        return message
     }
 }
 
