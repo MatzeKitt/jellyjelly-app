@@ -375,7 +375,8 @@ extension BaseItem {
             || type == ItemType.userView || type == ItemType.folder
     }
 
-    var displayName: String { name ?? String(localized: "Untitled") }
+    /// Files without a title often carry an empty one.
+    var displayName: String { name.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "Untitled") }
     var duration: Double? { runTimeTicks.map { $0.tickSeconds } }
     var resumePosition: Double {
         userData?.playbackPositionTicks.map { $0.tickSeconds } ?? 0

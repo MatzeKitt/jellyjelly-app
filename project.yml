@@ -5,6 +5,7 @@ options:
     macOS: "26.0"
     iOS: "26.2"
     tvOS: "26.2"
+    watchOS: "26.2"
   createIntermediateGroups: true
   xcodeVersion: "27.1"
 settings:
@@ -63,6 +64,8 @@ targets:
           - "TopShelf/**"
       - path: Support/iOS/PrivacyInfo.xcprivacy
         buildPhase: resources
+    dependencies:
+      - target: JellyJelly watchOS
     scheme: {}
     settings:
       base:
@@ -116,3 +119,38 @@ targets:
         INFOPLIST_FILE: TopShelf/Info.plist
         CODE_SIGN_ENTITLEMENTS: TopShelf/TopShelf.entitlements
         TARGETED_DEVICE_FAMILY: "3"
+  # Music and audiobooks on the Apple Watch. It comes with the iOS app, but runs and downloads on its own.
+  JellyJelly watchOS:
+    type: application
+    platform: watchOS
+    sources:
+      - path: Watch
+        excludes:
+          - "Info.plist"
+      - path: JellyJelly/API
+      - path: JellyJelly/Audiobooks
+      - path: JellyJelly/Downloads
+      - path: JellyJelly/Music
+      - path: JellyJelly/App/AppModel.swift
+      - path: JellyJelly/App/AppSettings.swift
+      - path: JellyJelly/App/AudioSession.swift
+      - path: JellyJelly/App/CompanionLink.swift
+      - path: JellyJelly/App/Formatting.swift
+      - path: JellyJelly/Design/RemoteImage.swift
+      - path: JellyJelly/Design/Theme.swift
+      - path: JellyJelly/Player/PlaybackSupport.swift
+      - path: JellyJelly/Resources/Localizable.xcstrings
+      - path: JellyJelly/Resources/InfoPlist.xcstrings
+      - path: JellyJelly/Resources/Assets.xcassets
+      - path: JellyJelly/AppIcon.icon
+      - path: Support/iOS/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    scheme: {}
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kittmedia.JellyJelly.watchkitapp
+        PRODUCT_NAME: JellyJelly
+        INFOPLIST_FILE: Watch/Info.plist
+        TARGETED_DEVICE_FAMILY: "4"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor

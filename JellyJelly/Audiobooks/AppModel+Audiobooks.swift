@@ -238,6 +238,22 @@ extension AppModel {
         return (statuses.filter { $0 == .completed }.count, statuses.filter { $0 == .queued || $0 == .downloading }.count, book.parts.count)
     }
 
+    /// The download records of a book's files, including those of files the book doesn't list yet, e.g. when it
+    /// came from search results.
+    func downloadRecords(of book: Audiobook) -> [DownloadRecord] {
+        if !book.isMultiPart {
+            return downloads.records[book.item.id].map { [$0] } ?? []
+        }
+        let key = book.item.id + "|" + (book.item.album ?? "")
+        let ids = Set(book.parts.map(\.id))
+        return downloads.records.values.filter { ids.contains($0.id) || ($0.item.isAudiobook && Audiobook.groupKey($0.item) == key) }
+    }
+
+    /// Removes and cancels the downloads of every file of a book.
+    func removeDownloads(of book: Audiobook) {
+        downloadRecords(of: book).forEach { downloads.remove($0.id) }
+    }
+
     // MARK: - Progress
 
     /// Marks every file as played, or resets the whole book to not started.
@@ -254,6 +270,17 @@ extension AppModel {
                     }
                     broadcast(part.id, try await client.setPlayed(part.id, played: finished))
                 }
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    /// Resolves the whole book first, so every file is marked.
+    func setFinished(_ seed: BaseItem, _ finished: Bool) {
+        Task {
+            do {
+                setFinished(try await audiobook(for: seed), finished)
             } catch {
                 errorMessage = error.localizedDescription
             }

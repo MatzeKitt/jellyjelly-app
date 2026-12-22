@@ -16,9 +16,16 @@ actor ImageLoader {
     private let session: URLSession
 
     init() {
+        #if os(watchOS)
+        // The Apple Watch gives an app little memory, and its artwork is small.
+        memory.totalCostLimit = 24 * 1024 * 1024
+        let configuration = URLSessionConfiguration.default
+        configuration.urlCache = URLCache(memoryCapacity: 4 * 1024 * 1024, diskCapacity: 100 * 1024 * 1024)
+        #else
         memory.totalCostLimit = 400 * 1024 * 1024
         let configuration = URLSessionConfiguration.default
         configuration.urlCache = URLCache(memoryCapacity: 64 * 1024 * 1024, diskCapacity: 1024 * 1024 * 1024)
+        #endif
         configuration.requestCachePolicy = .returnCacheDataElseLoad
         configuration.httpMaximumConnectionsPerHost = 6
         session = URLSession(configuration: configuration)

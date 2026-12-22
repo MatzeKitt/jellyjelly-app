@@ -11,28 +11,6 @@ typealias PlatformView = UIView
 typealias PlatformTextContentType = UITextContentType
 #endif
 
-/// What playback can rely on, per platform.
-@MainActor
-enum PlaybackSupport {
-    /// Whether libmpv is loaded. iOS and tvOS have no mpv, so the server transcodes what AVPlayer can't decode.
-    static var hasMPV: Bool {
-        #if os(macOS)
-        MPVEngine.isAvailable
-        #else
-        false
-        #endif
-    }
-
-    /// Whether items can be downloaded for offline use. The Apple TV keeps no files the system can't purge.
-    nonisolated static var hasDownloads: Bool {
-        #if os(tvOS)
-        false
-        #else
-        true
-        #endif
-    }
-}
-
 extension View {
     /// Reports whether the pointer is over the view, or on tvOS, whether the view or something in it has focus.
     func onHoverOrFocus(perform action: @escaping (Bool) -> Void) -> some View {
@@ -174,16 +152,6 @@ private struct FocusHover: ViewModifier {
     }
 }
 #endif
-
-func channelDescription(_ channels: Int) -> String {
-    switch channels {
-    case 1: String(localized: "Mono")
-    case 2: String(localized: "Stereo")
-    case 6: "5.1"
-    case 8: "7.1"
-    default: String(localized: "\(channels) ch", comment: "Number of audio channels")
-    }
-}
 
 /// Picks the Mac or the touch version of text that tells how to reach something, like "Right-click" or "Touch and hold".
 func platformText(mac: @autoclosure () -> String, touch: @autoclosure () -> String) -> String {

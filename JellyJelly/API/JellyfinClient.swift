@@ -49,6 +49,8 @@ struct ClientIdentity: Sendable {
         let name = Host.current().localizedName ?? "Mac"
         #elseif os(tvOS)
         let name = "Apple TV"
+        #elseif os(watchOS)
+        let name = "Apple Watch"
         #else
         let name = deviceModel
         #endif
@@ -410,6 +412,14 @@ final class JellyfinClient: @unchecked Sendable {
         try await send("POST", "/Users/AuthenticateWithQuickConnect", json: ["Secret": secret])
     }
 
+    /// Signs another device in as this user, by the code it shows for Quick Connect.
+    func authorizeQuickConnect(code: String) async throws {
+        try await send("POST", "/QuickConnect/Authorize", query: [
+            URLQueryItem(name: "code", value: code),
+            userQuery,
+        ])
+    }
+
     func currentUser() async throws -> UserDto {
         try await get("/Users/Me", saved: false)
     }
@@ -419,8 +429,13 @@ final class JellyfinClient: @unchecked Sendable {
     }
 
     func reportCapabilities() async {
+        #if os(watchOS)
+        let mediaTypes = ["Audio"]
+        #else
+        let mediaTypes = ["Video", "Audio"]
+        #endif
         let capabilities: [String: Any] = [
-            "PlayableMediaTypes": ["Video", "Audio"],
+            "PlayableMediaTypes": mediaTypes,
             "SupportedCommands": [],
             "SupportsMediaControl": false,
             "SupportsPersistentIdentifier": true,

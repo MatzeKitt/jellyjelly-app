@@ -1,5 +1,7 @@
 #if os(macOS)
 import AppKit
+#elseif os(watchOS)
+import WatchKit
 #else
 import UIKit
 #endif
@@ -84,6 +86,21 @@ struct ItemChange: Equatable {
     var sequence: Int
 }
 
+extension Array where Element == BaseItem {
+    /// Applies a broadcast user-data change to a local copy of a list.
+    mutating func apply(_ change: ItemChange?) {
+        guard let change, let index = firstIndex(where: { $0.id == change.itemId }) else {
+            return
+        }
+        self[index].userData = change.userData ?? self[index].userData
+    }
+
+    /// The favorites, then everything else, each in the order they were in.
+    var favoritesFirst: [BaseItem] {
+        filter(\.isFavorite) + filter { !$0.isFavorite }
+    }
+}
+
 struct PlayRequest: Identifiable {
     let id = UUID()
     var item: BaseItem
@@ -149,11 +166,16 @@ final class AppModel {
     }
     var path: [Route] = []
 
+    #if os(watchOS)
+    /// The Apple Watch plays music and audiobooks only.
+    var showsFullPlayer: Bool { false }
+    #else
     var player: PlayerModel?
     /// Whether the player shows in the app, full or as the mini player, as opposed to in picture in picture.
     var showsPlayer: Bool { player.map { !$0.isPictureInPicture } ?? false }
     /// Whether the player covers the main window, as opposed to playing in picture in picture or the mini player.
     var showsFullPlayer: Bool { player.map { !$0.isPictureInPicture && !$0.isMiniPlayer } ?? false }
+    #endif
     var resumePrompt: PlayRequest?
     var lastChange: ItemChange?
     var errorMessage: String?
@@ -227,6 +249,9 @@ final class AppModel {
         rememberUser(user)
         let client = JellyfinClient(serverURL: serverURL, token: token, userId: user.id)
         await finishSignIn(client: client, user: user)
+        #if os(iOS)
+        CompanionLink.shared.shareServer()
+        #endif
     }
 
     private func finishSignIn(client: JellyfinClient, user: UserDto) async {
@@ -411,6 +436,8 @@ final class AppModel {
         }
         #if os(macOS)
         let notification = NSApplication.didBecomeActiveNotification
+        #elseif os(watchOS)
+        let notification = WKApplication.didBecomeActiveNotification
         #else
         let notification = UIApplication.didBecomeActiveNotification
         #endif
@@ -434,8 +461,12 @@ final class AppModel {
         else {
             return
         }
-        #if !os(macOS)
         // Music keeps the app running in the background; coming back to the front reloads instead.
+        #if os(watchOS)
+        guard WKApplication.shared().applicationState != .background else {
+            return
+        }
+        #elseif !os(macOS)
         guard UIApplication.shared.applicationState != .background else {
             return
         }
@@ -448,7 +479,7 @@ final class AppModel {
         reconnectTask = nil
         refreshTimer?.cancel()
         refreshTimer = nil
-        player?.close()
+        closeVideo()
         // The saved queue and the albums and playlists to continue belong to this user.
         music.stop()
         music.continueList.removeAll()
@@ -477,6 +508,9 @@ final class AppModel {
         section = .home
         path = []
         phase = .signedOut
+        #if os(iOS)
+        CompanionLink.shared.shareServer()
+        #endif
     }
 
     var lastServerURL: String {
@@ -510,7 +544,9 @@ final class AppModel {
             libraries = views.filter { !unsupported.contains($0.collectionType ?? "") }
             musicLibraries = views.filter { $0.collectionType == "music" }
             audiobookLibraries = views.filter { $0.collectionType == "books" }
+            #if !os(watchOS)
             await loadChannels()
+            #endif
             if hasMusic {
                 await loadPlaylists()
             }
@@ -582,7 +618,9 @@ final class AppModel {
     func refresh() {
         refreshGeneration += 1
         Task {
+            #if !os(watchOS)
             await loadChannels()
+            #endif
             if hasMusic {
                 await loadPlaylists()
             }
@@ -782,11 +820,30 @@ final class AppModel {
             playAudiobook(item, startOver: mode == .beginning)
             return
         }
+        #if !os(watchOS)
         Task {
             await startPlayback(item, queue: queue, mode: mode)
         }
+        #endif
     }
 
+    /// Whether a video plays, in the app or in picture in picture.
+    var isPlayingVideo: Bool {
+        #if os(watchOS)
+        false
+        #else
+        player != nil
+        #endif
+    }
+
+    /// Closes the video, since music and video don't play at the same time.
+    func closeVideo() {
+        #if !os(watchOS)
+        player?.close()
+        #endif
+    }
+
+    #if !os(watchOS)
     private func startPlayback(_ item: BaseItem, queue: [BaseItem], mode: StartMode) async {
         guard let client else {
             return
@@ -869,4 +926,5 @@ final class AppModel {
             refresh()
         }
     }
+    #endif
 }

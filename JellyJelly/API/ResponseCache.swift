@@ -5,7 +5,11 @@ import Foundation
 /// the server can't be reached.
 final class ResponseCache: @unchecked Sendable {
     /// Older answers are deleted once all of them together take more space than this.
+    #if os(watchOS)
+    static let maxBytes: Int64 = 50 * 1024 * 1024
+    #else
     static let maxBytes: Int64 = 200 * 1024 * 1024
+    #endif
 
     /// Query parameters that only change how much of an item comes back, not which items, so pages asking
     /// for different details share one saved answer.

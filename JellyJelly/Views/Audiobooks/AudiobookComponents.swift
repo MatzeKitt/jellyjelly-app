@@ -226,15 +226,6 @@ struct AudiobookDownloadButton: View {
 
 // MARK: - Playback controls
 
-/// The speeds offered for audiobooks.
-enum PlaybackSpeed {
-    static let options: [Double] = [0.75, 0.9, 1, 1.1, 1.2, 1.25, 1.3, 1.5, 1.75, 2, 2.5, 3]
-
-    static func label(_ rate: Double) -> String {
-        rate.formatted(.number.precision(.fractionLength(0...2))) + "×"
-    }
-}
-
 /// A button showing the speed, with a menu of speeds.
 struct BookSpeedMenu: View {
     var music: MusicPlayer
@@ -416,34 +407,5 @@ struct ChapterRow: View {
         }
         .opacity(isDone && !isCurrent ? 0.55 : 1)
         .contentShape(Rectangle())
-    }
-}
-
-extension AppModel {
-    /// The download records of a book's files, including those of files the book doesn't list yet, e.g. when it
-    /// came from search results.
-    func downloadRecords(of book: Audiobook) -> [DownloadRecord] {
-        if !book.isMultiPart {
-            return downloads.records[book.item.id].map { [$0] } ?? []
-        }
-        let key = book.item.id + "|" + (book.item.album ?? "")
-        let ids = Set(book.parts.map(\.id))
-        return downloads.records.values.filter { ids.contains($0.id) || ($0.item.isAudiobook && Audiobook.groupKey($0.item) == key) }
-    }
-
-    /// Removes and cancels the downloads of every file of a book.
-    func removeDownloads(of book: Audiobook) {
-        downloadRecords(of: book).forEach { downloads.remove($0.id) }
-    }
-
-    /// Resolves the whole book first, so every file is marked.
-    func setFinished(_ seed: BaseItem, _ finished: Bool) {
-        Task {
-            do {
-                setFinished(try await audiobook(for: seed), finished)
-            } catch {
-                errorMessage = error.localizedDescription
-            }
-        }
     }
 }

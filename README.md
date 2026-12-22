@@ -1,6 +1,6 @@
 # JellyJelly
 
-A native Jellyfin client for the Mac, iPhone, iPad, and Apple TV, modeled on [JellyGoose](https://jellygoose.app) and built around a YouTube library stored as series (one series per channel).
+A native Jellyfin client for the Mac, iPhone, iPad, Apple TV, and Apple Watch, modeled on [JellyGoose](https://jellygoose.app) and built around a YouTube library stored as series (one series per channel).
 
 ## Features
 
@@ -31,6 +31,7 @@ A native Jellyfin client for the Mac, iPhone, iPad, and Apple TV, modeled on [Je
 
 - macOS 15 or later, Xcode 26+, [XcodeGen](https://github.com/yonaskolb/XcodeGen)
 - For the Apple TV app, tvOS 26.2 or later
+- For the Apple Watch app, watchOS 26.2 or later
 - Jellyfin 10.10 or later (tested against the 12.2 API)
 - mpv, for anything AVPlayer can't open:
 
@@ -99,11 +100,11 @@ Back up the private key. Without it, existing installations can't verify new upd
 
 ### iOS and tvOS
 
-The same tag also releases the iOS and Apple TV apps, through Xcode Cloud. Its workflow archives the `JellyJelly iOS` and `JellyJelly tvOS` schemes and uploads the builds to App Store Connect, where it goes to TestFlight; it's submitted for review in App Store Connect.
+The same tag also releases the iOS and Apple TV apps, through Xcode Cloud. Its workflow archives the `JellyJelly iOS` and `JellyJelly tvOS` schemes and uploads the builds to App Store Connect, where it goes to TestFlight; it's submitted for review in App Store Connect. The Apple Watch app is part of the iOS app's archive, so it's released along with it.
 
 Since the Xcode project isn't in the repository, [`ci_scripts/ci_post_clone.sh`](ci_scripts/ci_post_clone.sh) prepares each build: it sets the version from the tag, uses Xcode Cloud's build number as `CURRENT_PROJECT_VERSION`, and generates the project with XcodeGen. Xcode Cloud doesn't resolve Swift packages itself, so the project's `Package.resolved` is committed; commit it again whenever a package changes. The tag message becomes the "What to Test" notes in TestFlight.
 
-All apps use the bundle identifier `com.kittmedia.JellyJelly`. The Apple TV app's Top Shelf extension has its own, `com.kittmedia.JellyJelly.TopShelf`. Both App IDs need the App Groups capability with the group `group.com.kittmedia.JellyJelly`, through which the app passes Home's rows to the extension; Xcode registers both App IDs, the capability, and the group the first time it signs the tvOS app with automatic signing. Mac versions before it used `media.kitt.JellyJelly`; their settings are copied over on the first launch after updating. The workflow itself lives in App Store Connect. To set it up again, open the generated project in Xcode, choose Integrate → Create Workflow, and configure:
+All apps use the bundle identifier `com.kittmedia.JellyJelly`, except for the Apple Watch app, which comes with the iOS app as `com.kittmedia.JellyJelly.watchkitapp`. The Apple TV app's Top Shelf extension has its own, `com.kittmedia.JellyJelly.TopShelf`. Both App IDs need the App Groups capability with the group `group.com.kittmedia.JellyJelly`, through which the app passes Home's rows to the extension; Xcode registers both App IDs, the capability, and the group the first time it signs the tvOS app with automatic signing. Mac versions before it used `media.kitt.JellyJelly`; their settings are copied over on the first launch after updating. The workflow itself lives in App Store Connect. To set it up again, open the generated project in Xcode, choose Integrate → Create Workflow, and configure:
 
 - **Start condition:** tag changes, for tags beginning with `v`
 - **Environment:** the Xcode version from `project.yml`
@@ -117,6 +118,14 @@ The Apple TV app shares its pages with the Mac and iOS apps, drawn larger so the
 With JellyJelly in the top row of the Home Screen, the Top Shelf above it shows Continue and Next Up from Home, with how far each item was played. Selecting an item, or pressing Play on it, opens JellyJelly and continues it where you left off. The Top Shelf shows what Home showed the last time JellyJelly was open and could reach the server, so progress from other devices shows up there after JellyJelly is opened again. Before the first sign-in and after signing out, it shows the app's Top Shelf image.
 
 In the player, Select plays and pauses, or skips the intro or plays what's next when one is offered; left and right skip 10 seconds, and Menu hides the controls, then closes the player. Like on iOS, AVPlayer plays everything, so files it can't decode need Settings → Playback → Allow server transcoding. The Apple TV has no downloads, as tvOS may delete any file an app keeps.
+
+## Apple Watch
+
+The Apple Watch app plays music and audiobooks: playlists, albums, artists, and favorite songs, every audiobook library, and Continue with the albums, playlists, and audiobooks played last. Lists of albums, artists, songs, and audiobooks can be searched by dictating or scribbling. Now Playing shows the system's controls, whose Digital Crown sets the volume; swiping up shows the queue or a book's chapters, and the options: speed, skipping chapters, shuffle, repeat, the favorite, and the sleep timer. The watch plays through Bluetooth headphones or speakers and asks for them when nothing is connected.
+
+Albums, playlists, and audiobooks download to the watch, so they play without the iPhone or the internet. The system downloads them in the background, also while the app isn't open, and progress made offline is synced like on the other devices. Downloads always keep the original file; streaming is AAC at 256 kbps by default, as the watch's connection is slow and often goes through the iPhone (Settings → Streaming quality).
+
+The watch signs in with a session of its own, so it works without the iPhone afterwards. With JellyJelly signed in on the iPhone, "Sign In with iPhone" signs in to the same server without typing: the watch shows a Quick Connect code, which the iPhone approves. This needs Quick Connect, which is on by default in Jellyfin. Otherwise, enter the server address, then approve the code in another Jellyfin app, or sign in with a username and password.
 
 ## YouTube libraries
 
