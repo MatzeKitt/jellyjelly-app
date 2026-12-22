@@ -4111,6 +4111,16 @@
         }
       }
     },
+    "Movies & Shows" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filme & Serien"
+          }
+        }
+      }
+    },
     "mpv" : {
       "shouldTranslate" : false
     },
