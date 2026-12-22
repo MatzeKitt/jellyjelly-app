@@ -126,7 +126,16 @@ final class AppModel {
     let settings = AppSettings.shared
     let downloads = DownloadManager()
 
-    var phase: Phase = .launching
+    var phase: Phase = .launching {
+        didSet {
+            #if os(tvOS)
+            if phase != .launching, let link = pendingLink {
+                pendingLink = nil
+                openLink(link)
+            }
+            #endif
+        }
+    }
     var client: JellyfinClient?
     var user: UserDto?
     var serverName: String?
@@ -180,6 +189,10 @@ final class AppModel {
     @ObservationIgnored private var lastRefresh = Date.now
     @ObservationIgnored private var refreshTimer: Task<Void, Never>?
     @ObservationIgnored private var activationObserver: NSObjectProtocol?
+    #if os(tvOS)
+    /// A link from the Top Shelf that launched the app, opened once the session is restored.
+    @ObservationIgnored var pendingLink: URL?
+    #endif
 
     private var changeSequence = 0
 
@@ -456,6 +469,9 @@ final class AppModel {
         // The saved queue and the albums and playlists to continue belong to this user.
         music.stop()
         music.continueList.removeAll()
+        #if os(tvOS)
+        clearTopShelf()
+        #endif
         // Downloads stay on disk for the next sign-in of the same user.
         downloads.deactivate()
         if let client {

@@ -108,7 +108,15 @@ struct HomeView: View {
                     audiobooks[index].apply(change.itemId, change.userData)
                 }
             }
+            #if os(tvOS)
+            updateTopShelf()
+            #endif
         }
+        #if os(tvOS)
+        .onChange(of: app.music.continueList.entries) {
+            updateTopShelf()
+        }
+        #endif
     }
 
     private func load() async {
@@ -142,7 +150,26 @@ struct HomeView: View {
             heroFallback = shelves.flatMap(\.1).filter { client.backdropURL($0) != nil }
         }
         loaded = true
+        #if os(tvOS)
+        updateTopShelf()
+        #endif
     }
+
+    #if os(tvOS)
+    /// Shows Continue and Next Up on the Top Shelf. While the server can't be reached, it keeps what it showed
+    /// before, rather than only the downloads.
+    private func updateTopShelf() {
+        guard loaded, !app.isOffline else {
+            return
+        }
+        app.saveTopShelf([
+            TopShelfContent.Section(title: String(localized: "Continue"),
+                                    items: continueEntries.compactMap { $0.topShelfItem(app) }),
+            TopShelfContent.Section(title: String(localized: "Next Up"),
+                                    items: nextUp.compactMap { app.topShelfItem(video: $0, id: "next-" + $0.id) }),
+        ])
+    }
+    #endif
 
     private func play(_ item: BaseItem, in items: [BaseItem]) {
         guard let index = items.firstIndex(where: { $0.id == item.id }) else {
@@ -176,6 +203,18 @@ private enum ContinueEntry: Identifiable {
         case let .music(entry): entry.date
         }
     }
+
+    #if os(tvOS)
+    @MainActor
+    func topShelfItem(_ app: AppModel) -> TopShelfContent.Item? {
+        let shelfId = "continue-" + id
+        return switch self {
+        case let .video(item): app.topShelfItem(video: item, id: shelfId)
+        case let .book(book): app.topShelfItem(book: book, id: shelfId)
+        case let .music(entry): app.topShelfItem(music: entry, id: shelfId)
+        }
+    }
+    #endif
 }
 
 /// Videos, audiobooks, and albums and playlists to continue, in one row. Clicking one continues it where
