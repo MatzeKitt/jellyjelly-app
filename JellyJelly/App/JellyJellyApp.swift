@@ -305,6 +305,12 @@ final class MobileAppDelegate: NSObject, UIApplicationDelegate {
         #endif
         AudioSession.activate(for: .music)
         application.beginReceivingRemoteControlEvents()
+        #if os(iOS)
+        MainActor.assumeIsolated {
+            // Helps the Apple Watch app sign in.
+            CompanionLink.shared.start()
+        }
+        #endif
         return true
     }
 

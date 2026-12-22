@@ -208,18 +208,3 @@ extension View {
         modifier(ItemContextMenu(item: item, extra: extra, play: play))
     }
 }
-
-extension Array where Element == BaseItem {
-    /// Applies a broadcast user-data change to a local copy of a list.
-    mutating func apply(_ change: ItemChange?) {
-        guard let change, let index = firstIndex(where: { $0.id == change.itemId }) else {
-            return
-        }
-        self[index].userData = change.userData ?? self[index].userData
-    }
-
-    /// The favorites, then everything else, each in the order they were in.
-    var favoritesFirst: [BaseItem] {
-        filter(\.isFavorite) + filter { !$0.isFavorite }
-    }
-}

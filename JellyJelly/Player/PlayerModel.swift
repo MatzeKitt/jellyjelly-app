@@ -311,7 +311,7 @@ final class PlayerModel {
                 guard let index = stream.index else {
                     continue
                 }
-                let format = Self.subtitleFormat(stream.codec)
+                let format = MediaDescription.subtitleFormat(stream.codec)
                 let url: URL
                 if let offlineCopy {
                     guard let local = offlineCopy.subtitleURL(streamIndex: index, format: format) else {
@@ -470,17 +470,6 @@ final class PlayerModel {
             }
             await startTranscoding(audioStreamIndex: index)
         })
-    }
-
-    static func subtitleFormat(_ codec: String?) -> String {
-        switch (codec ?? "").lowercased() {
-        case "subrip", "srt": "srt"
-        case "webvtt", "vtt": "vtt"
-        case "ass": "ass"
-        case "ssa": "ssa"
-        case let other where !other.isEmpty: other
-        default: "srt"
-        }
     }
 
     private func fail(_ message: String) {
@@ -1803,87 +1792,5 @@ final class PlayerModel {
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
         MPNowPlayingInfoCenter.default().playbackState = isPaused ? .paused : .playing
-    }
-}
-
-/// Human-readable summaries of Jellyfin stream metadata.
-enum MediaDescription {
-    static func codecName(_ codec: String?) -> String {
-        switch (codec ?? "").lowercased() {
-        case "h264", "avc": "H.264"
-        case "hevc", "h265": "HEVC"
-        case "av1": "AV1"
-        case "vp9": "VP9"
-        case "vp8": "VP8"
-        case "mpeg2video": "MPEG-2"
-        case "aac": "AAC"
-        case "ac3": "Dolby Digital"
-        case "eac3": "Dolby Digital+"
-        case "truehd": "TrueHD"
-        case "dts": "DTS"
-        case "opus": "Opus"
-        case "vorbis": "Vorbis"
-        case "flac": "FLAC"
-        case "mp3": "MP3"
-        case "": String(localized: "Unknown")
-        case let other: other.uppercased()
-        }
-    }
-
-    static func resolutionLabel(_ stream: MediaStream?) -> String? {
-        guard let width = stream?.width, let height = stream?.height else {
-            return nil
-        }
-        switch max(width, height * 16 / 9) {
-        case 3800...: return "4K"
-        case 2500...: return "1440p"
-        case 1900...: return "1080p"
-        case 1260...: return "720p"
-        default: return "\(height)p"
-        }
-    }
-
-    static func rangeLabel(_ stream: MediaStream?) -> String? {
-        guard let type = stream?.videoRangeType, type != "SDR", type != "Unknown" else {
-            return nil
-        }
-        if type.hasPrefix("DOVI") {
-            return "Dolby Vision"
-        }
-        switch type {
-        case "HDR10Plus": return "HDR10+"
-        default: return type
-        }
-    }
-
-    static func video(_ stream: MediaStream) -> String {
-        var parts = [codecName(stream.codec)]
-        if let profile = stream.profile {
-            parts[0] += " \(profile)"
-        }
-        if let width = stream.width, let height = stream.height {
-            parts.append("\(width)×\(height)")
-        }
-        if let fps = stream.realFrameRate ?? stream.averageFrameRate {
-            parts.append(String(format: "%.3g fps", fps))
-        }
-        if let depth = stream.bitDepth {
-            parts.append("\(depth)-bit")
-        }
-        parts.append(rangeLabel(stream) ?? "SDR")
-        return parts.joined(separator: " · ")
-    }
-
-    static func audio(_ stream: MediaStream) -> String {
-        var parts = [codecName(stream.codec)]
-        if let layout = stream.channelLayout {
-            parts.append(layout)
-        } else if let channels = stream.channels {
-            parts.append(channelDescription(channels))
-        }
-        if let language = stream.language {
-            parts.append(Locale.current.localizedString(forLanguageCode: language) ?? language)
-        }
-        return parts.joined(separator: " · ")
     }
 }

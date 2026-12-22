@@ -107,7 +107,13 @@ enum DownloadError: LocalizedError {
 @MainActor
 @Observable
 final class DownloadManager {
+    #if os(watchOS)
+    /// The system downloads in the background and decides how many at once, so the watch hands it every file
+    /// right away, while the app runs.
+    static let maxConcurrent = 50
+    #else
     static let maxConcurrent = 2
+    #endif
 
     /// Every known download, finished or not, by item ID.
     private(set) var records: [String: DownloadRecord] = [:]
@@ -123,6 +129,17 @@ final class DownloadManager {
     @ObservationIgnored private var jobs: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var transfers: [String: URLSessionDownloadTask] = [:]
     @ObservationIgnored private var resumeData: [String: Data] = [:]
+    /// Whether transfers still running from before are being picked up, which holds back starting new ones.
+    @ObservationIgnored private var isAdoptingTransfers = false
+    /// Transfers that finished while the app wasn't running, by item ID, with their size; kept until the
+    /// downloads of their user are loaded.
+    @ObservationIgnored private var finishedInBackground: [String: Int64] = [:]
+    #if os(watchOS)
+    /// Lets the system know once the events of background transfers are handled; see `handleBackgroundEvents`.
+    @ObservationIgnored private var backgroundEventsCompletion: (() -> Void)?
+    /// Whether the session delivered its events before the system asked for them to be handled.
+    @ObservationIgnored private var backgroundEventsFinished = false
+    #endif
 
     private static let manifestName = "download.json"
 
@@ -132,14 +149,25 @@ final class DownloadManager {
         return encoder
     }()
 
-    static var baseDirectory: URL {
+    nonisolated static var baseDirectory: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appending(path: "JellyJelly/Downloads", directoryHint: .isDirectory)
     }
 
+    #if os(watchOS)
+    /// The background session's identifier, which the system hands back when it wakes the app for it.
+    static let sessionIdentifier = "com.kittmedia.JellyJelly.downloads"
+    #endif
+
     init() {
         let delegate = DownloadSessionDelegate()
+        #if os(watchOS)
+        // The Apple Watch suspends the app as soon as its screen turns off, so the system downloads instead.
+        let configuration = URLSessionConfiguration.background(withIdentifier: Self.sessionIdentifier)
+        configuration.sessionSendsLaunchEvents = true
+        #else
         let configuration = URLSessionConfiguration.default
+        #endif
         configuration.timeoutIntervalForRequest = 60
         configuration.httpMaximumConnectionsPerHost = 4
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
@@ -155,7 +183,38 @@ final class DownloadManager {
                 self?.transferCompleted(itemId, taskId: taskId, outcome: outcome)
             }
         }
+        #if os(watchOS)
+        delegate.onEventsFinished = { [weak self] in
+            Task { @MainActor in
+                guard let self else {
+                    return
+                }
+                if let completion = self.backgroundEventsCompletion {
+                    self.backgroundEventsCompletion = nil
+                    completion()
+                } else {
+                    self.backgroundEventsFinished = true
+                }
+            }
+        }
+        #endif
     }
+
+    #if os(watchOS)
+    /// Called when the system wakes the app for background transfers. Their events arrive at the session, which
+    /// exists from launch on, and `completion` is called once they're handled.
+    func handleBackgroundEvents(completion: @escaping () -> Void) {
+        backgroundEventsCompletion?()
+        backgroundEventsCompletion = nil
+        if backgroundEventsFinished {
+            // The session was faster.
+            backgroundEventsFinished = false
+            completion()
+        } else {
+            backgroundEventsCompletion = completion
+        }
+    }
+    #endif
 
     // MARK: - Session
 
@@ -169,11 +228,34 @@ final class DownloadManager {
         // Created on the first download, so a user without downloads leaves no empty folder behind.
         directoryURL = Self.baseDirectory.appending(path: userId, directoryHint: .isDirectory)
         loadRecords()
+        // Nothing starts before the transfers still running are known.
+        isAdoptingTransfers = true
+        completeFinishedInBackground()
         removeEmptyFolders()
-        pump()
         Task {
+            await adoptTransfers()
+            isAdoptingTransfers = false
+            pump()
             await syncOfflineProgress()
             await refreshUserData()
+        }
+    }
+
+    /// Takes over the transfers the system kept running in the background session, e.g. from before the app was
+    /// suspended or quit, instead of starting them again. Transfers no download asks for anymore are cancelled.
+    private func adoptTransfers() async {
+        for task in await session.allTasks {
+            guard let task = task as? URLSessionDownloadTask, task.state == .running || task.state == .suspended,
+                  let tag = TransferTag(task.taskDescription), let record = records[tag.itemId], !record.isComplete,
+                  transfers[tag.itemId] == nil, client != nil
+            else {
+                task.cancel()
+                continue
+            }
+            active.insert(tag.itemId)
+            statuses[tag.itemId] = .downloading
+            transfers[tag.itemId] = task
+            progress[tag.itemId] = DownloadProgress(received: 0, expected: record.expectedBytes ?? task.countOfBytesExpectedToReceive)
         }
     }
 
@@ -194,6 +276,7 @@ final class DownloadManager {
 
     /// Stops all transfers. Unfinished downloads stay on disk and continue on the next sign-in.
     func deactivate() {
+        isAdoptingTransfers = false
         jobs.values.forEach { $0.cancel() }
         transfers.values.forEach { $0.cancel() }
         jobs = [:]
@@ -339,6 +422,7 @@ final class DownloadManager {
         transfers.removeValue(forKey: itemId)?.cancel()
         active.remove(itemId)
         resumeData[itemId] = nil
+        finishedInBackground[itemId] = nil
         records[itemId] = nil
         statuses[itemId] = nil
         progress[itemId] = nil
@@ -454,7 +538,7 @@ final class DownloadManager {
 
     /// Starts queued downloads; while the server can't be reached, they wait.
     private func pump() {
-        guard let client, !client.isOffline else {
+        guard let client, !client.isOffline, !isAdoptingTransfers else {
             return
         }
         let queued = records.values
@@ -524,7 +608,7 @@ final class DownloadManager {
             request.setValue(client.authorizationHeader, forHTTPHeaderField: "Authorization")
             task = session.downloadTask(with: request)
         }
-        task.taskDescription = TransferTag(itemId: record.id, destination: directory.appending(path: record.fileName ?? "media")).encoded
+        task.taskDescription = TransferTag(itemId: record.id, destination: directory.appending(path: record.fileName ?? "media"))?.encoded
         jobs[record.id] = nil
         transfers[record.id] = task
         progress[record.id] = DownloadProgress(received: 0, expected: record.expectedBytes ?? 0)
@@ -541,25 +625,50 @@ final class DownloadManager {
 
     private func transferCompleted(_ itemId: String, taskId: Int, outcome: DownloadSessionDelegate.Outcome) {
         guard let task = transfers[itemId], task.taskIdentifier == taskId else {
+            if transfers[itemId] == nil, case let .finished(bytes) = outcome {
+                // A background transfer that finished while the app wasn't running, reported before it was adopted.
+                finishedInBackground[itemId] = bytes
+                completeFinishedInBackground()
+            }
             return
         }
         transfers[itemId] = nil
         switch outcome {
         case let .finished(bytes):
-            guard var record = records[itemId] else {
-                return
-            }
-            record.completedAt = .now
-            record.fileBytes = bytes
-            records[itemId] = record
-            save(record)
-            active.remove(itemId)
-            statuses[itemId] = .completed
-            progress[itemId] = nil
-            pump()
+            complete(itemId, bytes: bytes)
         case let .failed(message, data):
             resumeData[itemId] = data
             finish(itemId, failure: message)
+        }
+    }
+
+    private func complete(_ itemId: String, bytes: Int64) {
+        guard var record = records[itemId] else {
+            return
+        }
+        record.completedAt = .now
+        record.fileBytes = bytes
+        records[itemId] = record
+        save(record)
+        active.remove(itemId)
+        statuses[itemId] = .completed
+        progress[itemId] = nil
+        pump()
+    }
+
+    /// Completes the downloads whose files the background session delivered while the app wasn't running.
+    private func completeFinishedInBackground() {
+        for (itemId, bytes) in finishedInBackground {
+            guard let record = records[itemId] else {
+                continue
+            }
+            finishedInBackground[itemId] = nil
+            guard !record.isComplete, !active.contains(itemId), let fileName = record.fileName,
+                  let file = directory(for: itemId)?.appending(path: fileName), FileManager.default.fileExists(atPath: file.path)
+            else {
+                continue
+            }
+            complete(itemId, bytes: bytes)
         }
     }
 
@@ -616,7 +725,7 @@ final class DownloadManager {
 
     /// Free space on the volume of `url`, counting what the system would clear for important data.
     private static func freeSpace(at url: URL) -> Int64? {
-        #if os(tvOS)
+        #if os(tvOS) || os(watchOS)
         (try? url.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity).map(Int64.init)
         #else
         try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
@@ -647,7 +756,7 @@ final class DownloadManager {
                 formats.append("vtt")
             }
             if stream.isExternal == true {
-                formats.append(PlayerModel.subtitleFormat(stream.codec))
+                formats.append(MediaDescription.subtitleFormat(stream.codec))
             }
             for format in Set(formats) {
                 let url = client.subtitleURL(itemId: item.id, mediaSourceId: source.id, streamIndex: index, format: format)
@@ -686,15 +795,25 @@ final class DownloadManager {
 }
 
 /// Identifies a transfer from inside URLSession callbacks, which can't touch the main actor.
+///
+/// The destination is kept relative to the downloads folder, since the path of the app's container can change
+/// while a background transfer runs, e.g. with an update.
 private struct TransferTag {
     var itemId: String
-    var destination: URL
+    /// The file's path inside the downloads folder.
+    var relativePath: String
 
-    var encoded: String { itemId + "\n" + destination.path }
+    var destination: URL { DownloadManager.baseDirectory.appending(path: relativePath) }
+    var encoded: String { itemId + "\n" + relativePath }
 
-    init(itemId: String, destination: URL) {
+    init?(itemId: String, destination: URL) {
+        let base = DownloadManager.baseDirectory.standardizedFileURL.path + "/"
+        let path = destination.standardizedFileURL.path
+        guard path.hasPrefix(base) else {
+            return nil
+        }
         self.itemId = itemId
-        self.destination = destination
+        relativePath = String(path.dropFirst(base.count))
     }
 
     init?(_ description: String?) {
@@ -702,7 +821,7 @@ private struct TransferTag {
             return nil
         }
         itemId = String(parts[0])
-        destination = URL(fileURLWithPath: String(parts[1]))
+        relativePath = String(parts[1])
     }
 }
 
@@ -714,6 +833,9 @@ private final class DownloadSessionDelegate: NSObject, URLSessionDownloadDelegat
 
     var onProgress: (@Sendable (_ itemId: String, _ taskId: Int, _ received: Int64, _ expected: Int64) -> Void)?
     var onComplete: (@Sendable (_ itemId: String, _ taskId: Int, _ outcome: Outcome) -> Void)?
+    #if os(watchOS)
+    var onEventsFinished: (@Sendable () -> Void)?
+    #endif
 
     private let lock = NSLock()
     private var lastReport: [Int: Date] = [:]
@@ -771,4 +893,10 @@ private final class DownloadSessionDelegate: NSObject, URLSessionDownloadDelegat
         let resumeData = (error as NSError?)?.userInfo[NSURLSessionDownloadTaskResumeData] as? Data
         onComplete?(tag.itemId, task.taskIdentifier, .failed(error?.localizedDescription ?? String(localized: "The download failed."), resumeData: resumeData))
     }
+
+    #if os(watchOS)
+    func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+        onEventsFinished?()
+    }
+    #endif
 }

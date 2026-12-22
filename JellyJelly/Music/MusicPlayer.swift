@@ -191,6 +191,12 @@ final class MusicPlayer {
     /// A phone call or another app paused playback, which resumes when it's over.
     @ObservationIgnored private var resumesAfterInterruption = false
     #endif
+    #if os(watchOS)
+    /// Whether the audio session has headphones or a speaker to play on, which the Apple Watch asks for before
+    /// the first song plays.
+    @ObservationIgnored private var hasAudioRoute = false
+    @ObservationIgnored private var isRequestingAudioRoute = false
+    #endif
     @ObservationIgnored private var remoteTargets: [(command: MPRemoteCommand, target: Any)] = []
     @ObservationIgnored private var artwork: (itemId: String, artwork: MPMediaItemArtwork)?
     @ObservationIgnored private var tickTask: Task<Void, Never>?
@@ -328,9 +334,11 @@ final class MusicPlayer {
             return
         }
         // Music and video don't play at the same time.
-        app.player?.close()
+        app.closeVideo()
         #if os(iOS) || os(tvOS)
         AudioSession.activate(for: book == nil ? .music : .spokenAudio)
+        #endif
+        #if !os(macOS)
         resumesAfterInterruption = false
         #endif
         claimSystemControls()
@@ -342,7 +350,7 @@ final class MusicPlayer {
             }
             return
         }
-        player.play()
+        startPlayer()
         if hasReportedStart {
             report(.progress)
         } else {
@@ -702,7 +710,7 @@ final class MusicPlayer {
             return
         }
         if autoplay {
-            app.player?.close()
+            app.closeVideo()
             claimSystemControls()
         }
         finishReport()
@@ -807,7 +815,7 @@ final class MusicPlayer {
         player.removeAllItems()
         player.insert(item, after: nil)
         if isPlaying {
-            player.play()
+            startPlayer()
             reportStart()
         } else {
             player.pause()
@@ -816,6 +824,48 @@ final class MusicPlayer {
         armChapterStop()
         prepareNext()
     }
+
+    /// Lets the player play. The Apple Watch first needs headphones or a speaker to play on.
+    private func startPlayer() {
+        #if os(watchOS)
+        guard hasAudioRoute else {
+            requestAudioRoute()
+            return
+        }
+        #endif
+        player.play()
+    }
+
+    #if os(watchOS)
+    /// Activates the audio session, which asks for headphones or a speaker if none are connected, and plays once
+    /// there's one. Without one, playback stops.
+    private func requestAudioRoute() {
+        guard !isRequestingAudioRoute else {
+            return
+        }
+        isRequestingAudioRoute = true
+        AudioSession.activate(for: book == nil ? .music : .spokenAudio) { [weak self] activated in
+            Task { @MainActor in
+                guard let self else {
+                    return
+                }
+                self.isRequestingAudioRoute = false
+                self.hasAudioRoute = activated
+                guard self.isPlaying else {
+                    return
+                }
+                if activated {
+                    if self.currentItem != nil {
+                        self.player.play()
+                    }
+                } else {
+                    self.isBuffering = false
+                    self.pause()
+                }
+            }
+        }
+    }
+    #endif
 
     private func makeItem(_ url: URL) -> AVPlayerItem {
         let item = AVPlayerItem(url: url)
@@ -1011,7 +1061,7 @@ final class MusicPlayer {
             finishReport()
             player.seek(to: .zero)
             position = 0
-            player.play()
+            startPlayer()
             reportStart()
             return
         }
@@ -1277,6 +1327,16 @@ final class MusicPlayer {
 
     // MARK: - System integration
 
+    /// Shows what's queued in the system's Now Playing and takes its controls, before it plays, e.g. for a queue
+    /// restored from the last session, which the controls then start.
+    func showInSystemNowPlaying() {
+        guard current != nil, !app.isPlayingVideo else {
+            return
+        }
+        claimSystemControls()
+        updateNowPlaying()
+    }
+
     /// Video playback takes over the media keys and Now Playing.
     func yieldToVideo() {
         if isPlaying {
@@ -1460,7 +1520,14 @@ final class MusicPlayer {
             center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] notification in
                 let reason = (notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt).flatMap(AVAudioSession.RouteChangeReason.init)
                 MainActor.assumeIsolated {
-                    if reason == .oldDeviceUnavailable, self?.isPlaying == true {
+                    guard reason == .oldDeviceUnavailable else {
+                        return
+                    }
+                    #if os(watchOS)
+                    // Playing again asks for headphones or a speaker again.
+                    self?.hasAudioRoute = false
+                    #endif
+                    if self?.isPlaying == true {
                         self?.pause()
                     }
                 }
@@ -1471,7 +1538,7 @@ final class MusicPlayer {
     private func audioSessionInterrupted(_ type: AVAudioSession.InterruptionType?, shouldResume: Bool) {
         switch type {
         case .began:
-            guard isPlaying, app.player == nil else {
+            guard isPlaying, !app.isPlayingVideo else {
                 return
             }
             pause()

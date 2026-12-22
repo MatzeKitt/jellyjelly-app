@@ -271,8 +271,33 @@
     "%@ seconds" : {
 
     },
+    "%@ Seconds" : {
+
+    },
     "%@ unwatched" : {
 
+    },
+    "%@ used" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ belegt"
+          }
+        }
+      }
+    },
+    "%@ used, %@ free" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ belegt, %2$@ frei"
+          }
+        }
+      }
     },
     "%@ videos" : {
 
@@ -746,6 +771,16 @@
         }
       }
     },
+    "%lld of %lld" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld von %2$lld"
+          }
+        }
+      }
+    },
     "%lld output · %lld decoder · %lld late" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -865,6 +900,17 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "%lld Seconds" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Sekunden"
           }
         }
       }
@@ -1899,6 +1945,17 @@
         }
       }
     },
+    "Cancel the download?" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download abbrechen?"
+          }
+        }
+      }
+    },
     "Cast & Crew" : {
       "localizations" : {
         "de" : {
@@ -2271,6 +2328,17 @@
         }
       }
     },
+    "Couldn't Load" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Konnte nicht geladen werden"
+          }
+        }
+      }
+    },
     "Couldn't load the audiobook" : {
       "localizations" : {
         "de" : {
@@ -2582,6 +2650,17 @@
         }
       }
     },
+    "Download albums, playlists, and audiobooks to listen without your iPhone or the internet." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lade Alben, Playlists und Hörbücher herunter, um sie ohne dein iPhone und ohne Internet zu hören."
+          }
+        }
+      }
+    },
     "Download All" : {
       "localizations" : {
         "de" : {
@@ -2808,12 +2887,32 @@
         }
       }
     },
+    "Downloads always keep the original file." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloads behalten immer die Originaldatei."
+          }
+        }
+      }
+    },
     "Downloads keep the original file, so they play exactly like streaming, including subtitles, chapters, and skippable segments." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Downloads behalten die Originaldatei und spielen daher genau wie beim Streaming ab – inklusive Untertiteln, Kapiteln und überspringbaren Segmenten."
+          }
+        }
+      }
+    },
+    "Downloads stay on this Apple Watch for when you sign in again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloads bleiben auf dieser Apple Watch, falls du dich wieder anmeldest."
           }
         }
       }
@@ -3425,6 +3524,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "JellyJelly muss neu starten, um die Sprache zu wechseln."
+          }
+        }
+      }
+    },
+    "JellyJelly on your iPhone isn't signed in to this server." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "JellyJelly ist auf deinem iPhone nicht bei diesem Server angemeldet."
           }
         }
       }
@@ -4117,12 +4226,45 @@
         }
       }
     },
+    "No Albums" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Alben"
+          }
+        }
+      }
+    },
+    "No Artists" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Künstler"
+          }
+        }
+      }
+    },
     "No audio tracks" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Keine Audiospuren"
+          }
+        }
+      }
+    },
+    "No Audiobooks" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Hörbücher"
           }
         }
       }
@@ -4137,12 +4279,34 @@
         }
       }
     },
+    "No Downloads" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Downloads"
+          }
+        }
+      }
+    },
     "No downloads yet" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Noch keine Downloads"
+          }
+        }
+      }
+    },
+    "No Favorite Songs" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Lieblingstitel"
           }
         }
       }
@@ -4177,6 +4341,17 @@
         }
       }
     },
+    "No Playlists" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Playlists"
+          }
+        }
+      }
+    },
     "No playlists yet" : {
       "localizations" : {
         "de" : {
@@ -4188,6 +4363,17 @@
       }
     },
     "No results" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Ergebnisse"
+          }
+        }
+      }
+    },
+    "No Results" : {
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -4263,6 +4449,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nicht installiert – führe `brew install mpv` aus"
+          }
+        }
+      }
+    },
+    "Not Playing" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Wiedergabe"
           }
         }
       }
@@ -4443,6 +4640,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Öffnet den Player"
+          }
+        }
+      }
+    },
+    "Options" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Optionen"
           }
         }
       }
@@ -5000,6 +5208,17 @@
         }
       }
     },
+    "Quick Connect is turned off on this server, so your iPhone can't sign you in. Sign in with your username and password instead." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quick Connect ist auf diesem Server ausgeschaltet, daher kann dein iPhone dich nicht anmelden. Melde dich stattdessen mit Benutzername und Passwort an."
+          }
+        }
+      }
+    },
     "Rating" : {
       "localizations" : {
         "de" : {
@@ -5102,6 +5321,17 @@
         }
       }
     },
+    "Remove" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entfernen"
+          }
+        }
+      }
+    },
     "Remove %lld Downloads" : {
       "localizations" : {
         "de" : {
@@ -5128,6 +5358,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Alle Downloads entfernen"
+          }
+        }
+      }
+    },
+    "Remove all downloads from this Apple Watch?" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle Downloads von dieser Apple Watch entfernen?"
           }
         }
       }
@@ -5228,6 +5469,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Download von „%@“ entfernen?"
+          }
+        }
+      }
+    },
+    "Remove the download?" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download entfernen?"
           }
         }
       }
@@ -5534,6 +5786,17 @@
         }
       }
     },
+    "Server Address" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serveradresse"
+          }
+        }
+      }
+    },
     "Server error %lld: %@" : {
       "localizations" : {
         "de" : {
@@ -5774,12 +6037,34 @@
         }
       }
     },
+    "Sign In with iPhone" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit iPhone anmelden"
+          }
+        }
+      }
+    },
     "Sign Out" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Abmelden"
+          }
+        }
+      }
+    },
+    "Sign out?" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abmelden?"
           }
         }
       }
@@ -5800,6 +6085,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Angemeldet als %@"
+          }
+        }
+      }
+    },
+    "Signing in with your iPhone…" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anmeldung mit deinem iPhone …"
           }
         }
       }
@@ -6728,6 +7024,16 @@
         }
       }
     },
+    "Unlock your iPhone to sign in with it." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entsperre dein iPhone, um dich damit anzumelden."
+          }
+        }
+      }
+    },
     "Untitled" : {
       "localizations" : {
         "de" : {
@@ -7077,6 +7383,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Du hast alles von diesem Kanal gesehen."
+          }
+        }
+      }
+    },
+    "Your iPhone can't be reached." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein iPhone ist nicht erreichbar."
           }
         }
       }

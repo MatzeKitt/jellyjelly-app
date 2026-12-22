@@ -209,6 +209,12 @@ final class AppSettings {
     var audiobookSkipForward: Double { didSet { defaults.set(audiobookSkipForward, forKey: "audiobookSkipForward") } }
     var sidebarCollapsed: Bool { didSet { defaults.set(sidebarCollapsed, forKey: "sidebarCollapsed") } }
 
+    #if os(watchOS)
+    private static let defaultMusicVolume = 100.0
+    #else
+    private static let defaultMusicVolume = 80.0
+    #endif
+
     private init() {
         defaults.register(defaults: [
             "feedIncludeWatched": false,
@@ -227,7 +233,8 @@ final class AppSettings {
             "subtitlesEnabled": false,
             "subtitleScale": 1.0,
             "volume": 100.0,
-            "musicVolume": 80.0,
+            // The watch sets it with the Digital Crown, as its only volume.
+            "musicVolume": Self.defaultMusicVolume,
             "audiobookRate": 1.0,
             "audiobookSkipBack": 15.0,
             "audiobookSkipForward": 30.0,
@@ -263,7 +270,12 @@ final class AppSettings {
         subtitlesEnabled = defaults.bool(forKey: "subtitlesEnabled")
         subtitleScale = defaults.double(forKey: "subtitleScale")
         volume = defaults.double(forKey: "volume")
+        #if os(watchOS)
+        // The watch's connection is slow, often through the iPhone, and streaming takes its battery.
+        musicQuality = MusicQuality(rawValue: defaults.string(forKey: "musicQuality") ?? "") ?? .aac256
+        #else
         musicQuality = MusicQuality(rawValue: defaults.string(forKey: "musicQuality") ?? "") ?? .original
+        #endif
         musicVolume = defaults.double(forKey: "musicVolume")
         audiobookRate = defaults.double(forKey: "audiobookRate")
         audiobookSkipBack = defaults.double(forKey: "audiobookSkipBack")
