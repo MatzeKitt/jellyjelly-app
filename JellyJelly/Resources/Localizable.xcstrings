@@ -3558,6 +3558,16 @@
         }
       }
     },
+    "Keeps the settings the same on all your devices signed in to iCloud, as far as each device offers them. Settings for playback, like speed, subtitles, and streaming quality, stay separate on each device, and so does this setting." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hält die Einstellungen auf allen deinen Geräten gleich, die bei iCloud angemeldet sind, soweit das jeweilige Gerät sie anbietet. Einstellungen für die Wiedergabe, etwa Geschwindigkeit, Untertitel und Streaming-Qualität, legt jedes Gerät selbst fest, ebenso diese Einstellung."
+          }
+        }
+      }
+    },
     "Keyboard" : {
       "localizations" : {
         "de" : {
@@ -6518,6 +6528,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Untertitel"
+          }
+        }
+      }
+    },
+    "Sync" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synchronisierung"
+          }
+        }
+      }
+    },
+    "Sync settings with iCloud" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einstellungen über iCloud synchronisieren"
+          }
+        }
+      }
+    },
+    "Syncs the color scheme. Settings for playback stay separate on each device." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synchronisiert das Farbschema. Einstellungen für die Wiedergabe legt jedes Gerät selbst fest."
           }
         }
       }

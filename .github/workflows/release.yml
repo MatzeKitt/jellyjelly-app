@@ -9,6 +9,8 @@ name: Release
 # Secrets:
 #   DEVELOPER_ID_P12           base64 of the Developer ID Application .p12
 #   DEVELOPER_ID_P12_PASSWORD  its export password
+#   DEVELOPER_ID_PROFILE       base64 of the Developer ID provisioning profile for
+#                              com.kittmedia.JellyJelly, which the iCloud entitlement needs
 #   NOTARY_KEY                 App Store Connect API key, the .p8 file's content
 #   NOTARY_KEY_ID              its key ID
 #   NOTARY_ISSUER_ID           the issuer ID shown above the team keys
@@ -82,6 +84,31 @@ jobs:
             exit 1
           }
 
+      - name: Install provisioning profile
+        env:
+          DEVELOPER_ID_PROFILE: ${{ secrets.DEVELOPER_ID_PROFILE }}
+        run: |
+          if [ -z "$DEVELOPER_ID_PROFILE" ]; then
+            echo "::error::The DEVELOPER_ID_PROFILE secret is missing."
+            exit 1
+          fi
+          profile="$RUNNER_TEMP/developer-id.provisionprofile"
+          echo "$DEVELOPER_ID_PROFILE" | base64 --decode > "$profile"
+          security cms -D -i "$profile" > "$RUNNER_TEMP/profile.plist"
+          # Without iCloud in the profile, macOS refuses to launch the app with its iCloud entitlement.
+          /usr/libexec/PlistBuddy -c "Print :Entitlements:com.apple.developer.ubiquity-kvstore-identifier" \
+            "$RUNNER_TEMP/profile.plist" > /dev/null || {
+            echo "::error::The provisioning profile lacks iCloud. Enable it for the App ID and create the profile again."
+            exit 1
+          }
+          uuid=$(plutil -extract UUID raw "$RUNNER_TEMP/profile.plist")
+          echo "PROFILE_NAME=$(plutil -extract Name raw "$RUNNER_TEMP/profile.plist")" >> "$GITHUB_ENV"
+          # Xcode 16 and later read profiles from the first folder, earlier versions from the second.
+          for dir in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" "$HOME/Library/MobileDevice/Provisioning Profiles"; do
+            mkdir -p "$dir"
+            cp "$profile" "$dir/$uuid.provisionprofile"
+          done
+
       - name: Build
         run: |
           xcodebuild -version
@@ -89,18 +116,24 @@ jobs:
           # Developer ID with the hardened runtime and secure timestamps, as notarization
           # requires. The arguments outrank project.yml, which signs for development.
           # ARCHS keeps the release arm64-only, as an archive would otherwise be universal.
+          # RELEASE_PROVISIONING_PROFILE is only read by the app target, see project.yml.
           xcodebuild -project JellyJelly.xcodeproj -scheme JellyJelly -configuration Release \
             -destination 'generic/platform=macOS' \
             -derivedDataPath "$DERIVED_DATA" \
             -archivePath "$XCARCHIVE" \
             MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$VERSION" ARCHS=arm64 \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Developer ID Application" \
-            DEVELOPMENT_TEAM="$TEAM_ID" PROVISIONING_PROFILE_SPECIFIER= \
+            DEVELOPMENT_TEAM="$TEAM_ID" RELEASE_PROVISIONING_PROFILE="$PROFILE_NAME" \
             ENABLE_HARDENED_RUNTIME=YES OTHER_CODE_SIGN_FLAGS="--timestamp --keychain $KEYCHAIN" \
             archive
-          # The export re-signs every nested bundle, Sparkle's XPC services and helpers included.
+          # The export re-signs every nested bundle, Sparkle's XPC services and helpers included,
+          # and embeds the profile in the app.
+          export_options="$RUNNER_TEMP/ExportOptions.plist"
+          cp Support/macOS/ExportOptions-DeveloperID.plist "$export_options"
+          /usr/libexec/PlistBuddy -c "Add :provisioningProfiles dict" \
+            -c "Add :provisioningProfiles:com.kittmedia.JellyJelly string $PROFILE_NAME" "$export_options"
           xcodebuild -exportArchive -archivePath "$XCARCHIVE" -exportPath "$EXPORT_PATH" \
-            -exportOptionsPlist Support/macOS/ExportOptions-DeveloperID.plist
+            -exportOptionsPlist "$export_options"
           codesign --verify --deep --strict "$EXPORT_PATH/JellyJelly.app"
           # Without them, the hardened runtime refuses Homebrew's libmpv or kills the app when
           # mpv's LuaJIT runs its built-in scripts.
@@ -111,6 +144,14 @@ jobs:
               exit 1
             }
           done
+          grep -q "com.apple.developer.ubiquity-kvstore-identifier" <<< "$entitlements" || {
+            echo "::error::The app lacks the iCloud entitlement, which syncing the settings needs."
+            exit 1
+          }
+          [ -f "$EXPORT_PATH/JellyJelly.app/Contents/embedded.provisionprofile" ] || {
+            echo "::error::The app has no provisioning profile, so macOS would refuse to launch it."
+            exit 1
+          }
 
       - name: Notarize
         env:

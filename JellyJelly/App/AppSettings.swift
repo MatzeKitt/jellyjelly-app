@@ -133,7 +133,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     }
 }
 
-/// User preferences, persisted in `UserDefaults`.
+/// User preferences, persisted in `UserDefaults` and synced through iCloud (see `SettingsSync`).
 @MainActor
 @Observable
 final class AppSettings {
@@ -141,7 +141,10 @@ final class AppSettings {
 
     private let defaults = UserDefaults.standard
 
-    var theme: ThemeScheme { didSet { defaults.set(theme.rawValue, forKey: "theme") } }
+    /// Whether this device syncs its settings with the user's other devices. Kept per device, so it isn't synced.
+    var syncsWithICloud: Bool { didSet { SettingsSync.shared.setEnabled(syncsWithICloud) } }
+
+    var theme: ThemeScheme { didSet { save(theme.rawValue, forKey: "theme") } }
 
     /// The interface language. Stored as the app's `AppleLanguages`, the same value System Settings writes
     /// for per-app languages, so it takes effect on the next launch.
@@ -152,6 +155,7 @@ final class AppSettings {
             } else {
                 defaults.set([language.rawValue], forKey: "AppleLanguages")
             }
+            SettingsSync.shared.push("language")
         }
     }
     /// The language the running app was launched with.
@@ -160,15 +164,15 @@ final class AppSettings {
     var languageNeedsRestart: Bool { language.resolved != launchLanguage.resolved }
 
     /// Library IDs treated as YouTube channel libraries. Empty means auto-detect by name.
-    var youTubeLibraryIds: [String] { didSet { defaults.set(youTubeLibraryIds, forKey: "youTubeLibraryIds") } }
-    var feedOrder: FeedOrder { didSet { defaults.set(feedOrder.rawValue, forKey: "feedOrder") } }
-    var feedOldestFirst: Bool { didSet { defaults.set(feedOldestFirst, forKey: "feedOldestFirst") } }
-    var feedIncludeWatched: Bool { didSet { defaults.set(feedIncludeWatched, forKey: "feedIncludeWatched") } }
-    var hideYouTubeFromShelves: Bool { didSet { defaults.set(hideYouTubeFromShelves, forKey: "hideYouTubeFromShelves") } }
+    var youTubeLibraryIds: [String] { didSet { save(youTubeLibraryIds, forKey: "youTubeLibraryIds") } }
+    var feedOrder: FeedOrder { didSet { save(feedOrder.rawValue, forKey: "feedOrder") } }
+    var feedOldestFirst: Bool { didSet { save(feedOldestFirst, forKey: "feedOldestFirst") } }
+    var feedIncludeWatched: Bool { didSet { save(feedIncludeWatched, forKey: "feedIncludeWatched") } }
+    var hideYouTubeFromShelves: Bool { didSet { save(hideYouTubeFromShelves, forKey: "hideYouTubeFromShelves") } }
 
-    var enginePreference: PlayerEnginePreference { didSet { defaults.set(enginePreference.rawValue, forKey: "enginePreference") } }
+    var enginePreference: PlayerEnginePreference { didSet { save(enginePreference.rawValue, forKey: "enginePreference") } }
     /// Lets the server transcode files the selected player can't decode, instead of failing to play them.
-    var allowTranscoding: Bool { didSet { defaults.set(allowTranscoding, forKey: "allowTranscoding") } }
+    var allowTranscoding: Bool { didSet { save(allowTranscoding, forKey: "allowTranscoding") } }
     /// Whether the server transcodes what the player can't decode. Always on iOS, which has no mpv to fall back to.
     var transcodingEnabled: Bool {
         #if os(macOS)
@@ -177,37 +181,37 @@ final class AppSettings {
         true
         #endif
     }
-    var resumeBehavior: ResumeBehavior { didSet { defaults.set(resumeBehavior.rawValue, forKey: "resumeBehavior") } }
+    var resumeBehavior: ResumeBehavior { didSet { save(resumeBehavior.rawValue, forKey: "resumeBehavior") } }
     /// How far ahead the player buffers, in seconds.
-    var bufferAheadSeconds: Int { didSet { defaults.set(bufferAheadSeconds, forKey: "bufferAheadSeconds") } }
+    var bufferAheadSeconds: Int { didSet { save(bufferAheadSeconds, forKey: "bufferAheadSeconds") } }
     /// Upper bound for mpv's in-memory demuxer cache, in MiB.
-    var cacheSizeMB: Int { didSet { defaults.set(cacheSizeMB, forKey: "cacheSizeMB") } }
+    var cacheSizeMB: Int { didSet { save(cacheSizeMB, forKey: "cacheSizeMB") } }
     /// Seconds to buffer before starting and after a stall.
-    var prebufferSeconds: Int { didSet { defaults.set(prebufferSeconds, forKey: "prebufferSeconds") } }
-    var hardwareDecoding: Bool { didSet { defaults.set(hardwareDecoding, forKey: "hardwareDecoding") } }
-    var autoplayNext: Bool { didSet { defaults.set(autoplayNext, forKey: "autoplayNext") } }
-    var segmentSkip: SegmentSkipMode { didSet { defaults.set(segmentSkip.rawValue, forKey: "segmentSkip") } }
+    var prebufferSeconds: Int { didSet { save(prebufferSeconds, forKey: "prebufferSeconds") } }
+    var hardwareDecoding: Bool { didSet { save(hardwareDecoding, forKey: "hardwareDecoding") } }
+    var autoplayNext: Bool { didSet { save(autoplayNext, forKey: "autoplayNext") } }
+    var segmentSkip: SegmentSkipMode { didSet { save(segmentSkip.rawValue, forKey: "segmentSkip") } }
     /// Seconds the skip buttons and shortcuts of the video player jump back and forward.
-    var videoSkipBack: Double { didSet { defaults.set(videoSkipBack, forKey: "videoSkipBack") } }
-    var videoSkipForward: Double { didSet { defaults.set(videoSkipForward, forKey: "videoSkipForward") } }
-    var openPlayerFullScreen: Bool { didSet { defaults.set(openPlayerFullScreen, forKey: "openPlayerFullScreen") } }
+    var videoSkipBack: Double { didSet { save(videoSkipBack, forKey: "videoSkipBack") } }
+    var videoSkipForward: Double { didSet { save(videoSkipForward, forKey: "videoSkipForward") } }
+    var openPlayerFullScreen: Bool { didSet { save(openPlayerFullScreen, forKey: "openPlayerFullScreen") } }
     /// Moves a playing video into picture in picture while another app is active.
-    var autoPictureInPicture: Bool { didSet { defaults.set(autoPictureInPicture, forKey: "autoPictureInPicture") } }
-    var showStatsOnStart: Bool { didSet { defaults.set(showStatsOnStart, forKey: "showStatsOnStart") } }
-    var preferredAudioLanguage: String { didSet { defaults.set(preferredAudioLanguage, forKey: "preferredAudioLanguage") } }
-    var preferredSubtitleLanguage: String { didSet { defaults.set(preferredSubtitleLanguage, forKey: "preferredSubtitleLanguage") } }
-    var subtitlesEnabled: Bool { didSet { defaults.set(subtitlesEnabled, forKey: "subtitlesEnabled") } }
-    var subtitleScale: Double { didSet { defaults.set(subtitleScale, forKey: "subtitleScale") } }
-    var volume: Double { didSet { defaults.set(volume, forKey: "volume") } }
-    var musicQuality: MusicQuality { didSet { defaults.set(musicQuality.rawValue, forKey: "musicQuality") } }
+    var autoPictureInPicture: Bool { didSet { save(autoPictureInPicture, forKey: "autoPictureInPicture") } }
+    var showStatsOnStart: Bool { didSet { save(showStatsOnStart, forKey: "showStatsOnStart") } }
+    var preferredAudioLanguage: String { didSet { save(preferredAudioLanguage, forKey: "preferredAudioLanguage") } }
+    var preferredSubtitleLanguage: String { didSet { save(preferredSubtitleLanguage, forKey: "preferredSubtitleLanguage") } }
+    var subtitlesEnabled: Bool { didSet { save(subtitlesEnabled, forKey: "subtitlesEnabled") } }
+    var subtitleScale: Double { didSet { save(subtitleScale, forKey: "subtitleScale") } }
+    var volume: Double { didSet { save(volume, forKey: "volume") } }
+    var musicQuality: MusicQuality { didSet { save(musicQuality.rawValue, forKey: "musicQuality") } }
     /// Music keeps its own volume, since songs tend to be mastered louder than videos.
-    var musicVolume: Double { didSet { defaults.set(musicVolume, forKey: "musicVolume") } }
+    var musicVolume: Double { didSet { save(musicVolume, forKey: "musicVolume") } }
     /// The playback speed of audiobooks, e.g. 1.25.
-    var audiobookRate: Double { didSet { defaults.set(audiobookRate, forKey: "audiobookRate") } }
+    var audiobookRate: Double { didSet { save(audiobookRate, forKey: "audiobookRate") } }
     /// Seconds the skip buttons of audiobooks jump back and forward.
-    var audiobookSkipBack: Double { didSet { defaults.set(audiobookSkipBack, forKey: "audiobookSkipBack") } }
-    var audiobookSkipForward: Double { didSet { defaults.set(audiobookSkipForward, forKey: "audiobookSkipForward") } }
-    var sidebarCollapsed: Bool { didSet { defaults.set(sidebarCollapsed, forKey: "sidebarCollapsed") } }
+    var audiobookSkipBack: Double { didSet { save(audiobookSkipBack, forKey: "audiobookSkipBack") } }
+    var audiobookSkipForward: Double { didSet { save(audiobookSkipForward, forKey: "audiobookSkipForward") } }
+    var sidebarCollapsed: Bool { didSet { save(sidebarCollapsed, forKey: "sidebarCollapsed") } }
 
     #if os(watchOS)
     private static let defaultMusicVolume = 100.0
@@ -281,6 +285,37 @@ final class AppSettings {
         audiobookSkipBack = Self.skipInterval(forKey: "audiobookSkipBack", in: defaults)
         audiobookSkipForward = Self.skipInterval(forKey: "audiobookSkipForward", in: defaults)
         sidebarCollapsed = defaults.bool(forKey: "sidebarCollapsed")
+        syncsWithICloud = SettingsSync.shared.isEnabled
+        SettingsSync.shared.register(syncedSettings)
+    }
+
+    /// Saves a setting on this device and, if it's synced, to iCloud.
+    private func save(_ value: Any, forKey key: String) {
+        defaults.set(value, forKey: key)
+        SettingsSync.shared.push(key)
+    }
+
+    /// The settings synced with the user's other devices: those this device offers, except for how videos, music, and
+    /// audiobooks play, like the speed, subtitles, buffering, and streaming quality, which each device keeps for itself.
+    /// Volumes and whether the sidebar is collapsed belong to the device as well.
+    private var syncedSettings: [SettingsSync.Setting] {
+        var settings: [SettingsSync.Setting] = [
+            .init("theme", of: self, \.theme),
+        ]
+        #if !os(watchOS)
+        settings += [
+            .init("youTubeLibraryIds", of: self, \.youTubeLibraryIds),
+            .init("feedOrder", of: self, \.feedOrder),
+            .init("feedOldestFirst", of: self, \.feedOldestFirst),
+            .init("feedIncludeWatched", of: self, \.feedIncludeWatched),
+            .init("hideYouTubeFromShelves", of: self, \.hideYouTubeFromShelves),
+        ]
+        #endif
+        #if os(macOS)
+        // The other devices take the language from the system.
+        settings.append(.init("language", localKey: "AppleLanguages", of: self, \.language))
+        #endif
+        return settings
     }
 
     /// The skip intervals to choose from: only those SF Symbols has a numbered symbol for.

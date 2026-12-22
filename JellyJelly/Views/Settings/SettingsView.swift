@@ -291,6 +291,12 @@ struct SettingsView: View {
                     }
                 }
 
+                SettingsGroup(title: "Sync", systemImage: "icloud.fill") {
+                    SettingsRow("Sync settings with iCloud", detail: "Keeps the settings the same on all your devices signed in to iCloud, as far as each device offers them. Settings for playback, like speed, subtitles, and streaming quality, stay separate on each device, and so does this setting.") {
+                        Toggle("", isOn: $settings.syncsWithICloud).labelsHidden().toggleStyle(.appSwitch)
+                    }
+                }
+
                 SettingsGroup(title: "Troubleshooting", systemImage: "stethoscope") {
                     SettingsRow("Playback logs", detail: "JellyJelly records what happens while a video plays, for the last 30 videos: waiting for data, network errors, changes to audio and video, and what you did. Opening the stats marks the moment in the log. Send a log to your server to read it in Jellyfin's dashboard under Logs.") {
                         #if os(macOS)

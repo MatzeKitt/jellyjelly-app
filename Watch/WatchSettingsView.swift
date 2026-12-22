@@ -50,6 +50,11 @@ struct WatchSettingsView: View {
                 }
             }
             Section {
+                Toggle("Sync settings with iCloud", isOn: $settings.syncsWithICloud)
+            } footer: {
+                Text("Syncs the color scheme. Settings for playback stay separate on each device.")
+            }
+            Section {
                 Button("Remove All Downloads", role: .destructive) {
                     confirmsRemovingDownloads = true
                 }

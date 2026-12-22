@@ -12,5 +12,8 @@
 	     Without this, the hardened runtime kills the app as soon as mpv starts. -->
 	<key>com.apple.security.cs.allow-unsigned-executable-memory</key>
 	<true/>
+	<!-- Syncs the settings through iCloud. Every app names the same store, so they share it. -->
+	<key>com.apple.developer.ubiquity-kvstore-identifier</key>
+	<string>$(TeamIdentifierPrefix)com.kittmedia.JellyJelly</string>
 </dict>
 </plist>

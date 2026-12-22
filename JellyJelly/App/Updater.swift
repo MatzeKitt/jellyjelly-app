@@ -16,11 +16,17 @@ final class Updater {
     private(set) var canCheckForUpdates = false
 
     var automaticallyChecksForUpdates: Bool {
-        didSet { controller.updater.automaticallyChecksForUpdates = automaticallyChecksForUpdates }
+        didSet {
+            controller.updater.automaticallyChecksForUpdates = automaticallyChecksForUpdates
+            SettingsSync.shared.push("automaticallyChecksForUpdates")
+        }
     }
 
     var automaticallyDownloadsUpdates: Bool {
-        didSet { controller.updater.automaticallyDownloadsUpdates = automaticallyDownloadsUpdates }
+        didSet {
+            controller.updater.automaticallyDownloadsUpdates = automaticallyDownloadsUpdates
+            SettingsSync.shared.push("automaticallyDownloadsUpdates")
+        }
     }
 
     var version: String {
@@ -36,6 +42,11 @@ final class Updater {
                 self?.canCheckForUpdates = updater.canCheckForUpdates
             }
         }
+        // Sparkle keeps them in the app's defaults, under its own keys.
+        SettingsSync.shared.register([
+            .init("automaticallyChecksForUpdates", localKey: "SUEnableAutomaticChecks", of: self, \.automaticallyChecksForUpdates),
+            .init("automaticallyDownloadsUpdates", localKey: "SUAutomaticallyUpdate", of: self, \.automaticallyDownloadsUpdates),
+        ])
     }
 
     func checkForUpdates() {
