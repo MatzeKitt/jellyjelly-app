@@ -82,8 +82,8 @@ struct PlayerView: View {
             model.togglePause()
             model.userActivity()
         }
-        // Menu first hides the controls, then closes the player.
         .background {
+            // Menu first hides the controls, then closes the player.
             MenuPressHandler {
                 if model.controlsVisible, !model.isPaused, model.phase == .playing {
                     model.hideControls()
@@ -91,6 +91,7 @@ struct PlayerView: View {
                     model.close()
                 }
             }
+            ArrowPressRecorder()
         }
         #else
         .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { safeArea = $0 }

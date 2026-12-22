@@ -117,7 +117,7 @@ The Apple TV app shares its pages with the Mac and iOS apps, drawn larger so the
 
 With JellyJelly in the top row of the Home Screen, the Top Shelf above it shows Continue and Next Up from Home, with how far each item was played. Selecting an item, or pressing Play on it, opens JellyJelly and continues it where you left off. The Top Shelf shows what Home showed the last time JellyJelly was open and could reach the server, so progress from other devices shows up there after JellyJelly is opened again. Before the first sign-in and after signing out, it shows the app's Top Shelf image.
 
-In the player, Select plays and pauses, or skips the intro or plays what's next when one is offered; left and right skip 10 seconds, and Menu hides the controls, then closes the player. Like on iOS, AVPlayer plays everything, so files it can't decode need Settings → Playback → Allow server transcoding. The Apple TV has no downloads, as tvOS may delete any file an app keeps.
+In the player, Select plays and pauses, or skips the intro or plays what's next when one is offered; clicking the left or right of the touch surface skips 10 seconds, swiping moves between the buttons, like to Up Next's Cancel, and Menu hides the controls, then closes the player. Like on iOS, AVPlayer plays everything, so files it can't decode need Settings → Playback → Allow server transcoding. The Apple TV has no downloads, as tvOS may delete any file an app keeps.
 
 ## Apple Watch
 
