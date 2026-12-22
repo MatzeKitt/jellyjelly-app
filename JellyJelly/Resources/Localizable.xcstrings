@@ -265,16 +265,6 @@
         }
       }
     },
-    "%@ of disk space is free." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Es sind noch %@ Speicherplatz frei."
-          }
-        }
-      }
-    },
     "%@ Seasons" : {
 
     },
@@ -586,46 +576,6 @@
         }
       }
     },
-    "%lld files of this audiobook aren't downloaded yet." : {
-      "localizations" : {
-        "de" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld Datei dieses Hörbuchs ist noch nicht heruntergeladen."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld Dateien dieses Hörbuchs sind noch nicht heruntergeladen."
-                }
-              }
-            }
-          }
-        },
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld file of this audiobook isn't downloaded yet."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld files of this audiobook aren't downloaded yet."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "%lld Genres" : {
       "localizations" : {
         "de" : {
@@ -699,106 +649,6 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld items"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "%lld items aren't downloaded yet, %lld of them unwatched." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%#@items@ noch nicht heruntergeladen, %#@unwatched@."
-          },
-          "substitutions" : {
-            "items" : {
-              "argNum" : 1,
-              "formatSpecifier" : "lld",
-              "variations" : {
-                "plural" : {
-                  "one" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg Element ist"
-                    }
-                  },
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg Elemente sind"
-                    }
-                  }
-                }
-              }
-            },
-            "unwatched" : {
-              "argNum" : 2,
-              "formatSpecifier" : "lld",
-              "variations" : {
-                "plural" : {
-                  "one" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "davon %arg ungesehen"
-                    }
-                  },
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "davon %arg ungesehen"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%#@items@ downloaded yet, %#@unwatched@."
-          },
-          "substitutions" : {
-            "items" : {
-              "argNum" : 1,
-              "formatSpecifier" : "lld",
-              "variations" : {
-                "plural" : {
-                  "one" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg item isn't"
-                    }
-                  },
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg items aren't"
-                    }
-                  }
-                }
-              }
-            },
-            "unwatched" : {
-              "argNum" : 2,
-              "formatSpecifier" : "lld",
-              "variations" : {
-                "plural" : {
-                  "one" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg of them unwatched"
-                    }
-                  },
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg of them unwatched"
-                    }
-                  }
                 }
               }
             }
@@ -1041,28 +891,6 @@
         }
       }
     },
-    "%lld songs aren't downloaded yet." : {
-      "localizations" : {
-        "de" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld Titel ist noch nicht heruntergeladen."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld Titel sind noch nicht heruntergeladen."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "%lld tracks" : {
       "localizations" : {
         "de" : {
@@ -1146,106 +974,6 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld videos"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "%lld videos aren't downloaded yet, %lld of them unwatched." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%#@videos@ noch nicht heruntergeladen, %#@unwatched@."
-          },
-          "substitutions" : {
-            "unwatched" : {
-              "argNum" : 2,
-              "formatSpecifier" : "lld",
-              "variations" : {
-                "plural" : {
-                  "one" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "davon %arg ungesehen"
-                    }
-                  },
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "davon %arg ungesehen"
-                    }
-                  }
-                }
-              }
-            },
-            "videos" : {
-              "argNum" : 1,
-              "formatSpecifier" : "lld",
-              "variations" : {
-                "plural" : {
-                  "one" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg Video ist"
-                    }
-                  },
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg Videos sind"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%#@videos@ downloaded yet, %#@unwatched@."
-          },
-          "substitutions" : {
-            "unwatched" : {
-              "argNum" : 2,
-              "formatSpecifier" : "lld",
-              "variations" : {
-                "plural" : {
-                  "one" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg of them unwatched"
-                    }
-                  },
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg of them unwatched"
-                    }
-                  }
-                }
-              }
-            },
-            "videos" : {
-              "argNum" : 1,
-              "formatSpecifier" : "lld",
-              "variations" : {
-                "plural" : {
-                  "one" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg video isn't"
-                    }
-                  },
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg videos aren't"
-                    }
-                  }
                 }
               }
             }
@@ -2834,26 +2562,6 @@
         }
       }
     },
-    "Download “%@”?" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "„%@“ herunterladen?"
-          }
-        }
-      }
-    },
-    "Download %lld Unwatched (%@)" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$lld ungesehene herunterladen (%2$@)"
-          }
-        }
-      }
-    },
     "Download Album" : {
       "localizations" : {
         "de" : {
@@ -2870,16 +2578,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Alle herunterladen"
-          }
-        }
-      }
-    },
-    "Download All %lld (%@)" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alle %1$lld herunterladen (%2$@)"
           }
         }
       }
@@ -2984,12 +2682,12 @@
         }
       }
     },
-    "Download Series…" : {
+    "Download Unwatched" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Serie herunterladen …"
+            "value" : "Ungesehene herunterladen"
           }
         }
       }
@@ -3066,6 +2764,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wird heruntergeladen"
+          }
+        }
+      }
+    },
+    "Downloading (%lld of %lld)" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird heruntergeladen (%1$lld von %2$lld)"
           }
         }
       }
@@ -3250,16 +2958,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Immergrün"
-          }
-        }
-      }
-    },
-    "Everything in it is already downloaded." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alles darin ist bereits heruntergeladen."
           }
         }
       }
@@ -6694,6 +6392,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Der Stream konnte nicht abgespielt werden."
+          }
+        }
+      }
+    },
+    "The videos will no longer be available offline." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Videos sind dann nicht mehr offline verfügbar."
           }
         }
       }

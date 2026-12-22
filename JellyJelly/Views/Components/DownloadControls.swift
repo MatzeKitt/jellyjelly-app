@@ -69,30 +69,96 @@ struct DownloadButton: View {
     }
 }
 
-/// A download button for a series, season, or channel. Asks before queueing everything.
+/// A download button for a series, season, or channel: downloads what's missing, cancels while downloading, or
+/// removes once everything is downloaded.
 struct ContainerDownloadButton: View {
     var container: BaseItem
     var title: String
     var fontSize: CGFloat = 14
+    /// Draws the round icon button of a page's header, with the title as its help.
+    var round = false
 
     @Environment(AppModel.self) private var app
+    /// Everything in the container, once known, to tell whether all of it is downloaded.
+    @State private var itemIds: [String]?
+    @State private var confirmingRemoval = false
 
     var body: some View {
         if PlaybackSupport.hasDownloads {
             control
+                // Loads again when the page reloads with new items.
+                .task(id: "\(container.id)|\(container.childCount ?? 0)|\(container.recursiveItemCount ?? 0)") {
+                    itemIds = try? await app.videos(of: container).map(\.id)
+                }
         }
     }
 
     @ViewBuilder
     private var control: some View {
+        let ids = itemIds ?? []
+        let statuses = ids.map { app.downloads.status(of: $0) }
+        let completed = statuses.filter { $0 == .completed }.count
+        let pending = statuses.contains { $0 == .queued || $0 == .downloading }
+        let isComplete = !ids.isEmpty && completed == ids.count
         let downloaded = app.downloads.records(in: container).count
         Button {
-            app.download(container)
+            if isComplete {
+                confirmingRemoval = true
+            } else if pending {
+                for id in ids where [.queued, .downloading].contains(app.downloads.status(of: id)) {
+                    app.downloads.remove(id)
+                }
+            } else {
+                app.download(container)
+            }
         } label: {
-            Label(downloaded > 0 ? String(localized: "\(title) (\(downloaded) Downloaded)") : title, systemImage: "arrow.down.circle")
+            if round {
+                if pending {
+                    DownloadingLabel(fraction: app.downloads.transfer(of: ids).fraction,
+                                     bytesPerSecond: app.downloads.transfer(of: ids).bytesPerSecond)
+                } else {
+                    Image(systemName: isComplete ? "arrow.down.circle.fill" : "arrow.down.circle")
+                }
+            } else {
+                Group {
+                    if isComplete {
+                        Label("Downloaded", systemImage: "arrow.down.circle.fill")
+                    } else if pending {
+                        Label {
+                            Text(String(localized: "Downloading (\(completed) of \(ids.count))"))
+                        } icon: {
+                            ProgressRing(progress: app.downloads.transfer(of: ids).fraction, lineWidth: 2)
+                                .frame(width: fontSize, height: fontSize)
+                        }
+                    } else {
+                        Label(downloaded > 0 ? String(localized: "\(title) (\(downloaded) Downloaded)") : title, systemImage: "arrow.down.circle")
+                    }
+                }
                 .font(.system(size: fontSize, weight: .semibold))
+            }
         }
-        .buttonStyle(AccentButtonStyle(prominent: false))
+        .modifier(ContainerDownloadButtonStyle(round: round, active: isComplete))
+        .help(isComplete ? String(localized: "Downloaded (click to remove)") : pending ? String(localized: "Downloading (click to cancel)") : round ? title : "")
+        .confirmationDialog("Remove the downloads of “\(container.displayName)”?", isPresented: $confirmingRemoval) {
+            Button("Remove Downloads", role: .destructive) {
+                app.removeDownload(container)
+            }
+        } message: {
+            Text("The videos will no longer be available offline.")
+        }
+    }
+}
+
+private struct ContainerDownloadButtonStyle: ViewModifier {
+    var round: Bool
+    var active: Bool
+
+    func body(content: Content) -> some View {
+        if round {
+            content.buttonStyle(CircleIconButtonStyle(size: 42, active: active, expands: true))
+        } else {
+            content.buttonStyle(AccentButtonStyle(prominent: false))
+        }
     }
 }
 

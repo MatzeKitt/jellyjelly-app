@@ -430,10 +430,10 @@ struct MusicDownloadButton: View {
         let pending = statuses.contains { $0 == .queued || $0 == .downloading }
         let isComplete = !songs.isEmpty && completed == songs.count
         let transfer = pending ? app.downloads.transfer(of: songs.map(\.id)) : (fraction: 0, bytesPerSecond: 0)
-        button(completed: completed, pending: pending, isComplete: isComplete, statuses: statuses, transfer: transfer)
+        button(completed: completed, pending: pending, isComplete: isComplete, transfer: transfer)
     }
 
-    private func button(completed: Int, pending: Bool, isComplete: Bool, statuses: [DownloadStatus?],
+    private func button(completed: Int, pending: Bool, isComplete: Bool,
                         transfer: (fraction: Double, bytesPerSecond: Double)) -> some View {
         Button {
             if isComplete {
@@ -443,7 +443,7 @@ struct MusicDownloadButton: View {
                     app.downloads.remove(song.id)
                 }
             } else {
-                download(statuses)
+                app.download(container)
             }
         } label: {
             if pending {
@@ -461,18 +461,6 @@ struct MusicDownloadButton: View {
             }
         } message: {
             Text("The songs will no longer be available offline.")
-        }
-    }
-
-    /// Asks before downloading songs that aren't downloaded yet; failed ones are simply retried.
-    private func download(_ statuses: [DownloadStatus?]) {
-        for song in songs {
-            if case .failed = app.downloads.status(of: song.id) {
-                app.downloads.retry(song.id)
-            }
-        }
-        if statuses.contains(nil) {
-            app.download(container)
         }
     }
 

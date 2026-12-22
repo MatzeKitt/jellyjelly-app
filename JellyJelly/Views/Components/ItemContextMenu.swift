@@ -166,7 +166,14 @@ struct DownloadMenuItems: View {
             Button {
                 app.download(item)
             } label: {
-                Label(containerDownloadTitle + "…", systemImage: "arrow.down.circle")
+                Label(containerDownloadTitle, systemImage: "arrow.down.circle")
+            }
+            if !item.isMusic {
+                Button {
+                    app.download(item, unwatchedOnly: true)
+                } label: {
+                    Label("Download Unwatched", systemImage: "eye.slash")
+                }
             }
             let downloaded = app.downloads.records(in: item).count
             if downloaded > 0 {
