@@ -184,6 +184,7 @@ final class MusicPlayer {
     @ObservationIgnored private var playerObservations: [NSKeyValueObservation] = []
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var endObserver: NSObjectProtocol?
+    @ObservationIgnored private var settingsObserver: NSObjectProtocol?
     #if os(macOS)
     @ObservationIgnored private var keyMonitor: Any?
     #else
@@ -213,6 +214,16 @@ final class MusicPlayer {
         rate = app.settings.audiobookRate
         player.volume = Float(volume / 100)
         observePlayer()
+        // The speed may change on another device, through iCloud.
+        settingsObserver = NotificationCenter.default.addObserver(forName: SettingsSync.didApplyChangesNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.rate != self.app.settings.audiobookRate else {
+                    return
+                }
+                self.rate = self.app.settings.audiobookRate
+                self.applyRate()
+            }
+        }
         #if os(macOS)
         installKeyMonitor()
         #else

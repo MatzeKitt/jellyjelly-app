@@ -23,6 +23,7 @@ A native Jellyfin client for the Mac, iPhone, iPad, Apple TV, and Apple Watch, m
 - **Now Playing**: a player bar at the bottom of the window, and a full view with the artwork, the queue, and lyrics (press ⌘P). The queue shows the history and what's up next. Drag songs to reorder them, click one to jump to it, and use shuffle and repeat (all or one). Right-click any song, album, artist, or playlist to play it next, add it to the queue, or start a Jellyfin Instant Mix. The next song is loaded ahead of time so it follows without a pause, and the queue is restored at the next launch. Timed lyrics follow the song; click a line to jump there. Music plays the original file when the Mac can decode it and is otherwise streamed as AAC; Settings → Music → Streaming quality caps the bitrate. Media keys, Now Playing in Control Center, and the Dock menu control music too.
 - **Audiobooks**: libraries of the type "Books" show their audiobooks in the sidebar, with Continue Listening, sorting by title, author, date added, or date played, a filter, and an A–Z index. A book is a single file, usually an M4B with chapters, or a folder of files that share an album tag, which play one after another as one book; without chapters in the files, every file is a chapter. A book's page shows its progress and chapters, and clicking a chapter plays it. While a book plays, the player bar and Now Playing show the chapter with its own progress bar, skip back and forward (15 and 30 seconds by default, Settings → Audiobooks), move between chapters (⌘← and ⌘→, skipping with ⇧⌘← and ⇧⌘→), and set the speed from 0.75× to 3×. The sleep timer pauses after a number of minutes, fading out, or exactly at the end of the chapter (for music, the end of the song). Listening continues where it was left, also across files and on other Jellyfin apps; downloaded books keep their position offline and sync it once the server can be reached again.
 - **Playlists**: create, rename, and delete playlists, add songs, albums, or artists to them, remove songs, and drag songs into a new order. Changes are saved on the server, so other Jellyfin apps see them.
+- **Settings sync through iCloud**: the settings stay the same on all your devices signed in to iCloud, as far as each device offers them; the Mac's player engine, for example, only syncs between Macs. Streaming quality stays separate on each device, as it depends on the connection, and so do the volumes. Each device can turn syncing off in Settings → Sync; turning it on again takes the settings from iCloud.
 - **Filter any page**: every page that lists things has a filter field that narrows it down as you type: libraries, Subscriptions, Favorites, Downloads, channels, a series' episodes, albums, artists, playlists, and an audiobook's chapters. On the iPhone and iPad, a filter button among the page's buttons or beside its title opens it at the bottom of the screen, above the keyboard; closing it clears the filter. Libraries, channels, and Subscriptions load in pages, so the server searches them, from two characters on. Everywhere else, each word you type has to appear in the title, series, album, or artist, ignoring case and accents. Songs and episodes you find this way play with the rest of their album, playlist, or season, as without a filter. Playlists can't be reordered while filtered.
 - Chapters, trickplay scrub previews, skipping intros, credits, and sponsors via Jellyfin media segments, Up Next with autoplay, subtitles, audio tracks, playback speed, Now Playing and media keys.
 - Six color schemes (Violet Signal, Ember, Evergreen, Blue Hour, Rose Noir, True Black), channel pages, library browsing with sort, filter, and A–Z index, search, favorites, and Quick Connect.
@@ -45,11 +46,11 @@ A native Jellyfin client for the Mac, iPhone, iPad, Apple TV, and Apple Watch, m
 
 ```sh
 xcodegen generate
-xcodebuild -project JellyJelly.xcodeproj -scheme JellyJelly -configuration Release -derivedDataPath build/DerivedData build
+xcodebuild -project JellyJelly.xcodeproj -scheme JellyJelly -configuration Release -derivedDataPath build/DerivedData -allowProvisioningUpdates build
 open build/DerivedData/Build/Products/Release/JellyJelly.app
 ```
 
-Or open `JellyJelly.xcodeproj` in Xcode after running `xcodegen generate`.
+Or open `JellyJelly.xcodeproj` in Xcode after running `xcodegen generate`. Signing needs a development provisioning profile because of the iCloud entitlement for syncing the settings. `-allowProvisioningUpdates` lets Xcode create it, like Xcode itself does with automatic signing, which needs your Apple account in Xcode → Settings → Accounts.
 
 ## Installing and updating
 
@@ -68,12 +69,13 @@ git push origin v1.2.3
 
 The [release workflow](.github/workflows/release.yml) uses the tag as the app version (`MARKETING_VERSION` and `CURRENT_PROJECT_VERSION`), so tags must look like `v1.2.3`. The release notes come from the tag message. A lightweight tag gets a list of commits since the previous tag instead. The workflow publishes the zipped app together with `appcast.xml`, the Sparkle feed the app reads from the latest release.
 
-The workflow signs the app with the Developer ID Application certificate and the hardened runtime. It exports the archive with [ExportOptions-DeveloperID.plist](Support/macOS/ExportOptions-DeveloperID.plist), which re-signs Sparkle's nested helpers, and then notarizes it and staples the ticket. The hardened runtime only loads libraries signed by the same team and doesn't allow code generated at runtime, so the app has two entitlements for libmpv: `com.apple.security.cs.disable-library-validation` to load it from Homebrew, and `com.apple.security.cs.allow-unsigned-executable-memory` for the LuaJIT that runs mpv's built-in scripts. Signing needs these repository secrets:
+The workflow signs the app with the Developer ID Application certificate and the hardened runtime. It exports the archive with [ExportOptions-DeveloperID.plist](Support/macOS/ExportOptions-DeveloperID.plist), which re-signs Sparkle's nested helpers, and then notarizes it and staples the ticket. The hardened runtime only loads libraries signed by the same team and doesn't allow code generated at runtime, so the app has two entitlements for libmpv: `com.apple.security.cs.disable-library-validation` to load it from Homebrew, and `com.apple.security.cs.allow-unsigned-executable-memory` for the LuaJIT that runs mpv's built-in scripts. Syncing the settings needs the iCloud entitlement, which macOS only accepts together with a provisioning profile: create a Developer ID profile for the App ID `com.kittmedia.JellyJelly` with iCloud enabled, in the developer portal under Certificates, Identifiers & Profiles → Profiles. The workflow installs it, signs the app with it, and checks that the exported app contains it. Signing needs these repository secrets:
 
 | Secret | Content |
 | --- | --- |
 | `DEVELOPER_ID_P12` | The certificate and its private key as a `.p12`, base64-encoded |
 | `DEVELOPER_ID_P12_PASSWORD` | The `.p12`'s export password |
+| `DEVELOPER_ID_PROFILE` | The Developer ID provisioning profile, base64-encoded |
 | `NOTARY_KEY` | An App Store Connect API key (`.p8` file content), Developer role |
 | `NOTARY_KEY_ID` | That key's ID |
 | `NOTARY_ISSUER_ID` | The issuer ID shown above the team keys |
@@ -81,6 +83,7 @@ The workflow signs the app with the Developer ID Application certificate and the
 ```sh
 base64 -i DeveloperID.p12 | gh secret set DEVELOPER_ID_P12
 gh secret set DEVELOPER_ID_P12_PASSWORD
+base64 -i JellyJelly_Developer_ID.provisionprofile | gh secret set DEVELOPER_ID_PROFILE
 gh secret set NOTARY_KEY < AuthKey_XXXXXXXXXX.p8
 gh secret set NOTARY_KEY_ID
 gh secret set NOTARY_ISSUER_ID
@@ -104,7 +107,7 @@ The same tag also releases the iOS and Apple TV apps, through Xcode Cloud. Its w
 
 Since the Xcode project isn't in the repository, [`ci_scripts/ci_post_clone.sh`](ci_scripts/ci_post_clone.sh) prepares each build: it sets the version from the tag, uses Xcode Cloud's build number as `CURRENT_PROJECT_VERSION`, and generates the project with XcodeGen. Xcode Cloud doesn't resolve Swift packages itself, so the project's `Package.resolved` is committed; commit it again whenever a package changes. The tag message becomes the "What to Test" notes in TestFlight.
 
-All apps use the bundle identifier `com.kittmedia.JellyJelly`, except for the Apple Watch app, which comes with the iOS app as `com.kittmedia.JellyJelly.watchkitapp`. The Apple TV app's Top Shelf extension has its own, `com.kittmedia.JellyJelly.TopShelf`. Both App IDs need the App Groups capability with the group `group.com.kittmedia.JellyJelly`, through which the app passes Home's rows to the extension; Xcode registers both App IDs, the capability, and the group the first time it signs the tvOS app with automatic signing. Mac versions before it used `media.kitt.JellyJelly`; their settings are copied over on the first launch after updating. The workflow itself lives in App Store Connect. To set it up again, open the generated project in Xcode, choose Integrate → Create Workflow, and configure:
+All apps use the bundle identifier `com.kittmedia.JellyJelly`, except for the Apple Watch app, which comes with the iOS app as `com.kittmedia.JellyJelly.watchkitapp`. The Apple TV app's Top Shelf extension has its own, `com.kittmedia.JellyJelly.TopShelf`. Both App IDs need the App Groups capability with the group `group.com.kittmedia.JellyJelly`, through which the app passes Home's rows to the extension; Xcode registers both App IDs, the capability, and the group the first time it signs the tvOS app with automatic signing. The app's and the Apple Watch app's App IDs also need iCloud, for syncing the settings: every app names the same key-value store, `$(TeamIdentifierPrefix)com.kittmedia.JellyJelly`, so the watch shares it too. Mac versions before it used `media.kitt.JellyJelly`; their settings are copied over on the first launch after updating. The workflow itself lives in App Store Connect. To set it up again, open the generated project in Xcode, choose Integrate → Create Workflow, and configure:
 
 - **Start condition:** tag changes, for tags beginning with `v`
 - **Environment:** the Xcode version from `project.yml`
