@@ -54,7 +54,7 @@ Or open `JellyJelly.xcodeproj` in Xcode after running `xcodegen generate`. Signi
 
 ## Installing and updating
 
-Download `JellyJelly-x.y.z.zip` from the [latest release](https://github.com/MatzeKitt/jellyjelly-app/releases/latest) and move `JellyJelly.app` to Applications. Releases are signed with Developer ID and notarized, so the app opens without a Gatekeeper warning. Releases before Developer ID signing were ad-hoc signed. For those, macOS blocks the first launch: open it once, then go to System Settings → Privacy & Security and click "Open Anyway".
+Download `JellyJelly-x.y.z.dmg` from the [latest release](https://github.com/MatzeKitt/jellyjelly-app/releases/latest), open it and drag `JellyJelly.app` to Applications. Releases are signed with Developer ID and notarized, so the app opens without a Gatekeeper warning. Releases before Developer ID signing were ad-hoc signed. For those, macOS blocks the first launch: open it once, then go to System Settings → Privacy & Security and click "Open Anyway".
 
 After that, JellyJelly updates itself with [Sparkle](https://sparkle-project.org). It checks for updates once a day, or whenever you choose JellyJelly → Check for Updates…. You can turn on automatic installation in Settings → Updates.
 
@@ -84,7 +84,7 @@ git tag -a v1.2.3 -m "Release notes in Markdown"
 git push origin v1.2.3
 ```
 
-The [release workflow](.github/workflows/release.yml) uses the tag as the app version (`MARKETING_VERSION` and `CURRENT_PROJECT_VERSION`), so tags must look like `v1.2.3`. The release notes come from the tag message. A lightweight tag gets a list of commits since the previous tag instead. The workflow publishes the zipped app together with `appcast.xml`, the Sparkle feed the app reads from the latest release.
+The [release workflow](.github/workflows/release.yml) uses the tag as the app version (`MARKETING_VERSION` and `CURRENT_PROJECT_VERSION`), so tags must look like `v1.2.3`. The release notes come from the tag message. A lightweight tag gets a list of commits since the previous tag instead. The workflow publishes the app in a disk image together with `appcast.xml`, the Sparkle feed the app reads from the latest release.
 
 The workflow signs the app with the Developer ID Application certificate and the hardened runtime. It exports the archive with [ExportOptions-DeveloperID.plist](Support/macOS/ExportOptions-DeveloperID.plist), which re-signs Sparkle's nested helpers, and then notarizes it and staples the ticket. The hardened runtime only loads libraries signed by the same team and doesn't allow code generated at runtime, so the app has two entitlements for libmpv: `com.apple.security.cs.disable-library-validation` to load it from Homebrew, and `com.apple.security.cs.allow-unsigned-executable-memory` for the LuaJIT that runs mpv's built-in scripts. Syncing the settings needs the iCloud entitlement, which macOS only accepts together with a provisioning profile: create a Developer ID profile for the App ID `com.kittmedia.JellyJelly` with iCloud enabled, in the developer portal under Certificates, Identifiers & Profiles → Profiles. The workflow installs it, signs the app with it, and checks that the exported app contains it. Signing needs these repository secrets:
 
