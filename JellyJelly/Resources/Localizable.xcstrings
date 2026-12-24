@@ -4,6 +4,26 @@
     "" : {
       "shouldTranslate" : false
     },
+    "Send crash reports" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Absturzberichte senden"
+          }
+        }
+      }
+    },
+    "When the app crashes, the developer gets a report with technical details, like the place in the code, the app's version and the device model." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stürzt die App ab, bekommt der Entwickler einen Bericht mit technischen Details, etwa der Stelle im Code, der App-Version und dem Gerätemodell."
+          }
+        }
+      }
+    },
     "·" : {
       "shouldTranslate" : false
     },

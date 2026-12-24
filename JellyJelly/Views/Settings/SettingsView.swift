@@ -6,6 +6,7 @@ struct SettingsView: View {
 
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
+    @AppStorage(CrashReporter.enabledKey) private var sendsCrashReports = true
     @State private var confirmingRemoveAll = false
 
     var body: some View {
@@ -307,6 +308,10 @@ struct SettingsView: View {
                         #endif
                     }
                     PlaybackLogList()
+                    Divider().overlay(palette.hairline)
+                    SettingsRow("Send crash reports", detail: "When the app crashes, the developer gets a report with technical details, like the place in the code, the app's version and the device model.") {
+                        Toggle("", isOn: $sendsCrashReports).labelsHidden().toggleStyle(.appSwitch)
+                    }
                 }
 
                 #if os(macOS)

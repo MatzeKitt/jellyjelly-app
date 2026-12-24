@@ -25,6 +25,10 @@ packages:
   Sparkle:
     url: https://github.com/sparkle-project/Sparkle
     from: 2.10.0
+  # Reports crashes to Rustrak; see `JellyJelly/App/CrashReporter.swift`.
+  Sentry:
+    url: https://github.com/getsentry/sentry-cocoa
+    from: 9.38.0
 targets:
   JellyJelly:
     type: application
@@ -36,6 +40,7 @@ targets:
           - "TopShelf/**"
     dependencies:
       - package: Sparkle
+      - package: Sentry
     # Shared schemes, so each platform has its own regardless of what Xcode created per user.
     scheme: {}
     settings:
@@ -69,6 +74,7 @@ targets:
         buildPhase: resources
     dependencies:
       - target: JellyJelly watchOS
+      - package: Sentry
     scheme: {}
     settings:
       base:
@@ -99,6 +105,7 @@ targets:
       - path: Support/tvOS/Assets.xcassets
     dependencies:
       - target: JellyJelly TopShelf
+      - package: Sentry
     scheme: {}
     settings:
       base:

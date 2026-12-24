@@ -14,6 +14,9 @@ struct JellyJellyApp: App {
         #if os(macOS)
         // Before anything reads the settings, Sparkle's included.
         LegacySettings.migrate()
+        #endif
+        CrashReporter.start()
+        #if os(macOS)
         _updater = State(initialValue: Updater.shared)
         #endif
         _app = State(initialValue: AppModel.shared)
