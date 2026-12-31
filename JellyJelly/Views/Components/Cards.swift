@@ -644,7 +644,9 @@ struct ChannelTile: View {
                 ZStack(alignment: .topTrailing) {
                     ChannelAvatar(url: app.client?.avatarURL(channel, width: Int(size * 2)), name: channel.name, size: size)
                         .overlay {
-                            Circle().strokeBorder(palette.accent, lineWidth: isSelected || hovering ? 3 : 0)
+                            // On the TV, the ring of the selected channel turns white with focus, to tell the two apart.
+                            Circle().strokeBorder(Metrics.isTV && isSelected && hovering ? .white : palette.accent,
+                                                  lineWidth: isSelected || hovering ? 3 : 0)
                         }
                         .scaleEffect(hovering ? 1.06 : 1)
                     if channel.unplayedCount > 0 {

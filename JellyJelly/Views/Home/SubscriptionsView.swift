@@ -36,8 +36,10 @@ struct SubscriptionsView: View {
                             LandscapeCard(item: item, width: 300) {
                                 app.play(item)
                             }
+                            .keptFocus(id: item.id)
                         }
                     }
+                    .keepsFocus(among: keepWatching.map(\.id))
                 }
 
                 FeedSection(feed: feed, limit: nil)
