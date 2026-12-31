@@ -80,6 +80,10 @@ struct TVPlayerChrome: View {
             updateInteraction()
         }
         .onChange(of: overlayFocused) {
+            // An overlay left for the controls still has the focus as they appear, and tvOS then picks one of the buttons.
+            if !overlayFocused {
+                focus = .seekBar
+            }
             updateInteraction()
         }
         .onDisappear {

@@ -141,6 +141,8 @@ struct PlayerView: View {
             if !model.controlsVisible {
                 TVRemoteLayer(model: model, focusOverlay: focusOverlay)
                     .focused($overlayFocus, equals: .remote)
+                    // Filling the screen, it would otherwise take the focus from Up Next when moving on to Cancel.
+                    .disabled(isUpNextFocused)
             }
             #endif
 
@@ -253,6 +255,11 @@ struct PlayerView: View {
     /// Whether the skip button or Up Next has the focus.
     private var isOverlayFocused: Bool {
         overlayFocus != nil && overlayFocus != .remote
+    }
+
+    /// Whether Up Next shows and one of its buttons has the focus.
+    private var isUpNextFocused: Bool {
+        model.upNext != nil && (overlayFocus == .playNext || overlayFocus == .cancelNext)
     }
 
     /// Moves the focus to Up Next or the skip button, while one shows.
