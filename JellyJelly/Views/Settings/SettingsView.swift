@@ -609,7 +609,8 @@ private struct SettingsRow<Control: View>: View {
 }
 
 /// Puts a setting's control beside its title, or below it when the control would leave the title too
-/// little room and break it into many lines, like a menu with long options on the iPhone.
+/// little room and break it into many lines, like a menu with long options on the iPhone. A title without
+/// a control gets the whole width.
 private struct SettingsRowLayout: Layout {
     var spacing: CGFloat = 20
     var lineSpacing: CGFloat = 10
@@ -634,6 +635,10 @@ private struct SettingsRowLayout: Layout {
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
+        if subviews.count == 1 {
+            let title = subviews[0].sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+            return CGSize(width: proposal.width ?? title.width, height: title.height)
+        }
         let (stacked, title, control) = arrangement(width: proposal.width, subviews: subviews)
         if stacked {
             return CGSize(width: proposal.width ?? max(title.width, control.width), height: title.height + lineSpacing + control.height)
@@ -642,6 +647,10 @@ private struct SettingsRowLayout: Layout {
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) {
+        if subviews.count == 1 {
+            subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+            return
+        }
         guard subviews.count == 2 else {
             return
         }
