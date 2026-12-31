@@ -8,12 +8,13 @@ struct ItemContextMenu: ViewModifier {
     /// What the remote's play button does instead of "Play" from the menu, like continuing where it was left.
     var play: (() -> Void)?
     @Environment(AppModel.self) private var app
+    @Environment(\.focusMemory) private var focusMemory
 
     func body(content: Content) -> some View {
         // The builder runs with every card's body, so the items live in their own view and are only built for the menu.
         content
             .contextMenu {
-                ItemMenuItems(item: item, app: app)
+                ItemMenuItems(item: item, app: app, focusMemory: focusMemory)
                 if let extra {
                     Divider()
                     extra
@@ -43,6 +44,8 @@ extension AppModel {
 private struct ItemMenuItems: View {
     var item: BaseItem
     var app: AppModel
+    /// Told about actions that can take the item out of the list it's shown in.
+    var focusMemory: FocusMemory?
 
     var body: some View {
         if item.isMusic {
@@ -58,12 +61,14 @@ private struct ItemMenuItems: View {
     private var videoItems: some View {
         if item.isPlayable || item.isSeries || item.isSeason {
             Button {
+                focusMemory?.returnFocus()
                 app.play(item)
             } label: {
                 Label(item.hasResumePosition ? "Resume from \(Format.time(item.resumePosition))" : "Play", systemImage: "play.fill")
             }
             if item.hasResumePosition {
                 Button {
+                    focusMemory?.returnFocus()
                     app.play(item, mode: .beginning)
                 } label: {
                     Label("Play from Beginning", systemImage: "backward.end.fill")
@@ -90,6 +95,7 @@ private struct ItemMenuItems: View {
         }
         Divider()
         Button {
+            focusMemory?.returnFocus()
             app.togglePlayed(item)
         } label: {
             if item.isPlayed {
@@ -105,6 +111,7 @@ private struct ItemMenuItems: View {
         }
         if item.hasResumePosition {
             Button {
+                focusMemory?.returnFocus()
                 app.removeFromContinueWatching(item)
             } label: {
                 Label("Remove from Continue Watching", systemImage: "xmark.circle")

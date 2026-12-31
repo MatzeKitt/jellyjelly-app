@@ -21,6 +21,26 @@ extension View {
         #endif
     }
 
+    /// Keeps the TV's focus among the cards of a list, each marked with `keptFocus(id:)`, when the one that had it leaves,
+    /// like a video that was just watched. The focus moves on to the card taking its place, where the focus engine
+    /// would pick anything nearby, even outside of the list.
+    func keepsFocus(among ids: [String]) -> some View {
+        #if os(tvOS)
+        modifier(FocusKeeper(ids: ids))
+        #else
+        self
+        #endif
+    }
+
+    /// Marks a card in a list with `keepsFocus(among:)`.
+    func keptFocus(id: String) -> some View {
+        #if os(tvOS)
+        modifier(KeptFocus(id: id))
+        #else
+        self
+        #endif
+    }
+
     /// Draws one of the system's controls at its own size on the TV, where pages are scaled up; see `tvNativeSize()`.
     func nativeControlSize() -> some View {
         #if os(tvOS)
@@ -151,7 +171,82 @@ private struct FocusHover: ViewModifier {
             }
     }
 }
+
+extension EnvironmentValues {
+    /// Which card of the list around it has the focus.
+    @Entry fileprivate var keptFocus: FocusState<String?>.Binding?
+}
+
+private struct KeptFocus: ViewModifier {
+    var id: String
+    @Environment(\.keptFocus) private var focus
+
+    func body(content: Content) -> some View {
+        if let focus {
+            content.focused(focus, equals: id)
+        } else {
+            content
+        }
+    }
+}
+
+private struct FocusKeeper: ViewModifier {
+    var ids: [String]
+    @Environment(AppModel.self) private var app
+    @FocusState private var focusedId: String?
+    @State private var memory = FocusMemory()
+
+    /// No card has the focus while the player or the question where to resume covers the page.
+    private var isCovered: Bool { app.showsFullPlayer || app.resumePrompt != nil }
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.keptFocus, $focusedId)
+            .environment(\.focusMemory, memory)
+            .onChange(of: focusedId) { _, id in
+                if let id {
+                    memory.cardId = id
+                    memory.returnsFocus = true
+                } else if !isCovered {
+                    memory.returnsFocus = false
+                }
+            }
+            .onChange(of: ids) { old, new in
+                guard memory.returnsFocus, let id = memory.cardId, !new.contains(id), let index = old.firstIndex(of: id) else {
+                    return
+                }
+                let remaining = Set(new)
+                memory.cardId = old[index...].first(where: remaining.contains) ?? old[..<index].last(where: remaining.contains)
+                if !isCovered {
+                    focusedId = memory.cardId
+                }
+            }
+            .onChange(of: app.showsFullPlayer) { _, showsFullPlayer in
+                if !showsFullPlayer, memory.returnsFocus, let id = memory.cardId {
+                    focusedId = id
+                }
+            }
+    }
+}
 #endif
+
+/// The card of a list with `keepsFocus(among:)` that had the focus last.
+@MainActor
+final class FocusMemory {
+    fileprivate var cardId: String?
+    /// Whether the focus belongs to the card, also while something covers it, rather than having moved out of the list.
+    fileprivate var returnsFocus = false
+
+    /// Keeps the focus in the list after an action from the card's menu, which has the focus while it's open.
+    func returnFocus() {
+        returnsFocus = true
+    }
+}
+
+extension EnvironmentValues {
+    /// Where the list around a card remembers its focus. Only set on the TV.
+    @Entry var focusMemory: FocusMemory?
+}
 
 /// Picks the Mac or the touch version of text that tells how to reach something, like "Right-click" or "Touch and hold".
 func platformText(mac: @autoclosure () -> String, touch: @autoclosure () -> String) -> String {

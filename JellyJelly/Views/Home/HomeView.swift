@@ -48,8 +48,10 @@ struct HomeView: View {
                             LandscapeCard(item: item) {
                                 app.play(item, queue: [])
                             }
+                            .keptFocus(id: item.id)
                         }
                     }
+                    .keepsFocus(among: nextUp.map(\.id))
                 }
 
                 ForEach(latest, id: \.library.id) { entry in
@@ -60,6 +62,7 @@ struct HomeView: View {
                                 LandscapeCard(item: item) {
                                     play(item, in: entry.items)
                                 }
+                                .keptFocus(id: item.id)
                             } else if entry.library.collectionType == "movies" || entry.library.collectionType == "tvshows" {
                                 PosterCard(item: item) { app.open(item) }
                             } else {
@@ -67,6 +70,7 @@ struct HomeView: View {
                             }
                         }
                     }
+                    .keepsFocus(among: entry.items.map(\.id))
                 }
 
                 if loaded && heroItems.isEmpty && continuing.isEmpty && feed.items.isEmpty && nextUp.isEmpty && latest.isEmpty {
@@ -230,25 +234,32 @@ private struct ContinueShelf: View {
     var body: some View {
         Shelf(title: String(localized: "Continue")) {
             ForEach(entries) { entry in
-                switch entry {
-                case let .video(item):
-                    LandscapeCard(item: item, width: videoWidth) {
-                        app.play(item)
-                    }
-                case let .book(book):
-                    BookCard(book: book, width: coverSize) {
-                        app.playAudiobook(book.item)
-                    }
-                case let .music(entry):
-                    MusicCard(item: entry.item, width: coverSize, subtitle: subtitle(of: entry),
-                              action: { app.continueMusic(entry) }, playAction: { app.continueMusic(entry) },
-                              extraMenu: AnyView(Button {
-                                  app.music.continueList.remove(entry.id)
-                              } label: {
-                                  Label("Remove from Continue", systemImage: "xmark.circle")
-                              }))
-                }
+                card(for: entry)
+                    .keptFocus(id: entry.id)
             }
+        }
+        .keepsFocus(among: entries.map(\.id))
+    }
+
+    @ViewBuilder
+    private func card(for entry: ContinueEntry) -> some View {
+        switch entry {
+        case let .video(item):
+            LandscapeCard(item: item, width: videoWidth) {
+                app.play(item)
+            }
+        case let .book(book):
+            BookCard(book: book, width: coverSize) {
+                app.playAudiobook(book.item)
+            }
+        case let .music(entry):
+            MusicCard(item: entry.item, width: coverSize, subtitle: subtitle(of: entry),
+                      action: { app.continueMusic(entry) }, playAction: { app.continueMusic(entry) },
+                      extraMenu: AnyView(Button {
+                          app.music.continueList.remove(entry.id)
+                      } label: {
+                          Label("Remove from Continue", systemImage: "xmark.circle")
+                      }))
         }
     }
 
@@ -449,7 +460,8 @@ private struct AllChannelsTile: View {
                     .frame(width: 64, height: 64)
                     .background(isSelected ? AnyShapeStyle(palette.accent) : AnyShapeStyle(palette.surface), in: Circle())
                     .overlay {
-                        Circle().strokeBorder(palette.accent, lineWidth: focused && !isSelected ? 3 : 0)
+                        // Selected, the tile is filled with the accent color already.
+                        Circle().strokeBorder(isSelected ? .white : palette.accent, lineWidth: focused ? 3 : 0)
                     }
                     .scaleEffect(focused ? 1.06 : 1)
                 Text("All")
@@ -478,6 +490,7 @@ struct VideoGrid: View {
                 VideoCard(item: item, showChannel: showChannel) {
                     onPlay(item)
                 }
+                .keptFocus(id: item.id)
                 .onAppear {
                     if item.id == items.last?.id {
                         onReachEnd()
@@ -486,5 +499,6 @@ struct VideoGrid: View {
             }
         }
         .padding(.horizontal, Metrics.pagePadding)
+        .keepsFocus(among: items.map(\.id))
     }
 }
